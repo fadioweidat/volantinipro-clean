@@ -106,6 +106,93 @@ function organizationJsonLd(siteUrl) {
   return org;
 }
 
+// Single source for prerendered JSON-LD and SPA navigation.
+export function getPageJsonLd(metadata) {
+  const { page, title, canonical: canonicalUrl } = metadata;
+  const siteUrl = SITE_URL;
+  const data = {};
+  const collect = (id, value) => { data[id] = value; };
+    // JSON-LD — Organization + WebSite sempre presenti (identità del sito,
+    // dati reali confermati: nessun indirizzo fisico inventato, nessun
+    // LocalBusiness senza dati aziendali reali disponibili).
+    collect("organization", organizationJsonLd(siteUrl));
+    collect("website", { "@type": "WebSite", name: "VolantiniPro", url: siteUrl });
+
+    // FAQPage + Service: in home (tutti i servizi + tutte le FAQ home) o su
+    // una delle 3 pagine servizio o sulla pagina locale Milano (solo il
+    // proprio Service + le proprie FAQ brevi) — sempre dalla stessa fonte
+    // del contenuto realmente visibile (FAQSection.jsx/ServicesSection.jsx
+    // per la home, src/lib/seo/servicePagesContent.js e
+    // milanoLandingContent.js per le pagine servizio/locali, la stessa
+    // fonte usata da ServicePages.jsx per il rendering), mai testo duplicato
+    // o inventato "per AI".
+    const servicePageContent = CONTENT_PAGES[page];
+    if (page === "home") {
+      collect("faqpage", {
+        "@type": "FAQPage",
+        mainEntity: faqs.map((f) => ({
+          "@type": "Question",
+          name: f.q,
+          acceptedAnswer: { "@type": "Answer", text: f.a },
+        })),
+      });
+      collect("services", {
+        "@type": "ItemList",
+        itemListElement: services.map((s, i) => ({
+          "@type": "ListItem",
+          position: i + 1,
+          item: {
+            "@type": "Service",
+            name: s.title,
+            description: [s.subtitle, ...s.bullets].join(" — "),
+            provider: { "@type": "Organization", name: "VolantiniPro", url: siteUrl },
+            areaServed: SERVICE_AREA,
+          },
+        })),
+      });
+    } else if (servicePageContent) {
+      collect("faqpage", {
+        "@type": "FAQPage",
+        mainEntity: servicePageContent.faqs.map((f) => ({
+          "@type": "Question",
+          name: f.q,
+          acceptedAnswer: { "@type": "Answer", text: f.a },
+        })),
+      });
+      collect("services", {
+        "@type": "Service",
+        name: servicePageContent.h1,
+        description: servicePageContent.intro,
+        provider: { "@type": "Organization", name: "VolantiniPro", url: siteUrl },
+        areaServed: SERVICE_AREA,
+      });
+    } else if (seoLandingJsonLd(page, siteUrl)) {
+      const landing = seoLandingJsonLd(page, siteUrl);
+      collect("faqpage", {
+        "@type": "FAQPage",
+        mainEntity: landing.faqs.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })),
+      });
+      collect("services", landing.service);
+    } else {
+      collect("faqpage", null);
+      collect("services", null);
+    }
+
+    // BreadcrumbList: solo pagine interne di contenuto, mai su home/private.
+    if (BREADCRUMB_PAGES.has(page) || seoLandingJsonLd(page, siteUrl)) {
+      collect("breadcrumb", {
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          { "@type": "ListItem", position: 1, name: "Home", item: siteUrl },
+          { "@type": "ListItem", position: 2, name: title.split(" | ")[0], item: canonicalUrl },
+        ],
+      });
+    } else {
+      collect("breadcrumb", null);
+    }
+  return data;
+}
+
 export function SeoMeta({ page }) {
   useEffect(() => {
     const metadata = getRouteMetadata(window.location.pathname);
@@ -131,83 +218,8 @@ export function SeoMeta({ page }) {
 
     setMeta('meta[name="robots"]', "content", metadata.robots);
 
-    // JSON-LD — Organization + WebSite sempre presenti (identità del sito,
-    // dati reali confermati: nessun indirizzo fisico inventato, nessun
-    // LocalBusiness senza dati aziendali reali disponibili).
-    setJsonLd("organization", organizationJsonLd(siteUrl));
-    setJsonLd("website", { "@type": "WebSite", name: "VolantiniPro", url: siteUrl });
-
-    // FAQPage + Service: in home (tutti i servizi + tutte le FAQ home) o su
-    // una delle 3 pagine servizio o sulla pagina locale Milano (solo il
-    // proprio Service + le proprie FAQ brevi) — sempre dalla stessa fonte
-    // del contenuto realmente visibile (FAQSection.jsx/ServicesSection.jsx
-    // per la home, src/lib/seo/servicePagesContent.js e
-    // milanoLandingContent.js per le pagine servizio/locali, la stessa
-    // fonte usata da ServicePages.jsx per il rendering), mai testo duplicato
-    // o inventato "per AI".
-    const servicePageContent = CONTENT_PAGES[page];
-    if (page === "home") {
-      setJsonLd("faqpage", {
-        "@type": "FAQPage",
-        mainEntity: faqs.map((f) => ({
-          "@type": "Question",
-          name: f.q,
-          acceptedAnswer: { "@type": "Answer", text: f.a },
-        })),
-      });
-      setJsonLd("services", {
-        "@type": "ItemList",
-        itemListElement: services.map((s, i) => ({
-          "@type": "ListItem",
-          position: i + 1,
-          item: {
-            "@type": "Service",
-            name: s.title,
-            description: [s.subtitle, ...s.bullets].join(" — "),
-            provider: { "@type": "Organization", name: "VolantiniPro", url: siteUrl },
-            areaServed: SERVICE_AREA,
-          },
-        })),
-      });
-    } else if (servicePageContent) {
-      setJsonLd("faqpage", {
-        "@type": "FAQPage",
-        mainEntity: servicePageContent.faqs.map((f) => ({
-          "@type": "Question",
-          name: f.q,
-          acceptedAnswer: { "@type": "Answer", text: f.a },
-        })),
-      });
-      setJsonLd("services", {
-        "@type": "Service",
-        name: servicePageContent.h1,
-        description: servicePageContent.intro,
-        provider: { "@type": "Organization", name: "VolantiniPro", url: siteUrl },
-        areaServed: SERVICE_AREA,
-      });
-    } else if (seoLandingJsonLd(page, siteUrl)) {
-      const landing = seoLandingJsonLd(page, siteUrl);
-      setJsonLd("faqpage", {
-        "@type": "FAQPage",
-        mainEntity: landing.faqs.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })),
-      });
-      setJsonLd("services", landing.service);
-    } else {
-      setJsonLd("faqpage", null);
-      setJsonLd("services", null);
-    }
-
-    // BreadcrumbList: solo pagine interne di contenuto, mai su home/private.
-    if (BREADCRUMB_PAGES.has(page) || seoLandingJsonLd(page, siteUrl)) {
-      setJsonLd("breadcrumb", {
-        "@type": "BreadcrumbList",
-        itemListElement: [
-          { "@type": "ListItem", position: 1, name: "Home", item: siteUrl },
-          { "@type": "ListItem", position: 2, name: title.split(" | ")[0], item: canonicalUrl },
-        ],
-      });
-    } else {
-      setJsonLd("breadcrumb", null);
+    for (const [id, data] of Object.entries(getPageJsonLd(metadata))) {
+      setJsonLd(id, data);
     }
   }, [page]);
   return null;

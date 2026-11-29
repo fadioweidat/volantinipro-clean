@@ -125,3 +125,30 @@ test('homepage declares one stable 192x192 PNG favicon in prerendered HTML', () 
   assert.match(iconLinks[0], /href="\/favicon\.png"/);
   assert.doesNotMatch(html, /rel="alternate icon"/);
 });
+
+test('public initial HTML contains route-specific structured data without JavaScript', () => {
+  for (const [route, page] of SEO_ROUTES) {
+    const html = read(`dist/${route === '/' ? '' : route.slice(1) + '/'}index.html`);
+    const entries = [...html.matchAll(/<script type="application\/ld\+json" data-seo-jsonld="([^"]+)">([\s\S]*?)<\/script>/g)];
+    const schemas = Object.fromEntries(entries.map(([, id, json]) => [id, JSON.parse(json)]));
+    assert.equal(entries.length, Object.keys(schemas).length, route + ': duplicate JSON-LD');
+    assert.equal(schemas.organization?.['@type'], 'Organization', route);
+    assert.equal(schemas.organization?.vatID, 'IT04856200615', route);
+    assert.equal(schemas.website?.['@type'], 'WebSite', route);
+    if (page === 'home') {
+      assert.equal(schemas.services?.['@type'], 'ItemList');
+      assert.equal(schemas.services.itemListElement.length, 3);
+      assert.equal(schemas.faqpage?.['@type'], 'FAQPage');
+      assert.equal(schemas.breadcrumb, undefined);
+    } else {
+      assert.equal(schemas.breadcrumb?.['@type'], 'BreadcrumbList', route);
+      assert.equal(schemas.breadcrumb.itemListElement[1].item, getRouteMetadata(route).canonical, route);
+      if (page.startsWith('service-') || page.startsWith('city-') || page === 'milano-landing' || page === 'prices') {
+        assert.equal(schemas.services?.['@type'], 'Service', route);
+        assert.ok(schemas.services.areaServed, route);
+        assert.ok(schemas.faqpage?.mainEntity.length, route);
+      }
+    }
+  }
+  assert.doesNotMatch(read('dist/app-shell.html'), /data-seo-jsonld="(?:services|faqpage|breadcrumb)"/);
+});

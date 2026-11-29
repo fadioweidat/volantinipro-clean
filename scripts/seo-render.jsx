@@ -12,6 +12,8 @@ import Footer from '../src/components/home/Footer.jsx';
 import { PricesPage, CityLandingPage } from '../src/pages/public/SeoLandingPages.jsx';
 import { CITY_PAGE_KEYS } from '../src/lib/seo/seoLandingRoutes.js';
 
+export { getPageJsonLd } from '../src/layouts/public/SeoMeta.jsx';
+
 const noop = () => {};
 const pages = {
   home: () => <HomePage onStart={noop} />,

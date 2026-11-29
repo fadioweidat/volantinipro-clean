@@ -12,7 +12,7 @@ const template = await fs.readFile(path.join(out, 'index.html'), 'utf8');
 const css = (await fs.readdir(path.join(out, 'assets'))).filter(name => /^(HomePage|homepage-hero|AppRouter)-.*\.css$/.test(name));
 const escape = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
 
-function documentFor(metadata, body) {
+function documentFor(metadata, body, jsonLd = null) {
   let html = template.replace(/<title>.*?<\/title>/s, `<title>${escape(metadata.title)}</title>`)
     .replace(/<meta name="description"[^>]*>/, `<meta name="description" content="${escape(metadata.description)}">`)
     .replace(/<link rel="canonical"[^>]*>/, metadata.canonical ? `<link rel="canonical" href="${metadata.canonical}">` : '')
@@ -20,6 +20,16 @@ function documentFor(metadata, body) {
     .replace(/<meta property="og:(title|description|url)"[^>]*>/g, (_, field) => `<meta property="og:${field}" content="${escape(field === 'url' ? metadata.canonical || '' : metadata[field])}">`)
     .replace(/<meta name="twitter:(title|description)"[^>]*>/g, (_, field) => `<meta name="twitter:${field}" content="${escape(metadata[field])}">`)
     .replace('</head>', `${body ? css.map(file => `<link rel="stylesheet" href="/assets/${file}">`).join('') : ''}<meta name="robots" content="${metadata.robots}"></head>`);
+  // Public snapshots expose the same structured data as SPA navigation.
+  // Escape '<' in JSON script contents to prevent accidental script termination.
+  if (jsonLd) {
+    const scripts = Object.entries(jsonLd).filter(([, data]) => data != null).map(([id, data]) =>
+      '<script type="application/ld+json" data-seo-jsonld="' + id + '">' +
+      JSON.stringify({ '@context': 'https://schema.org', ...data }).replace(/</g, '\\u003c') + '</script>'
+    ).join('');
+    html = html.replace(/<script type="application\/ld\+json" data-seo-jsonld="[^"]+">[\s\S]*?<\/script>/g, '')
+      .replace('</head>', () => scripts + '</head>');
+  }
   // Replace only the static bootstrap root, leaving its retry mechanism and client entry intact.
   if (body) html = html.replace(/<div id="root">[\s\S]*?<\/div>\s*<\/div>/, `<div id="root" data-seo-snapshot="${metadata.page}">${body}</div>`);
   return html;
@@ -27,7 +37,7 @@ function documentFor(metadata, body) {
 
 try {
   await build({ configFile: false, plugins: [react()], resolve: { alias: [{ find: /.*Homepage(?:RadiusPreview|TerritoryMap)\.jsx$/, replacement: path.resolve(root, 'scripts/seo-map-placeholder.jsx') }] }, build: { ssr: 'scripts/seo-render.jsx', outDir: scratch, emptyOutDir: true, minify: false, rollupOptions: { output: { entryFileNames: 'render.mjs' } } } });
-  const { renderMarketingPage } = await import(pathToFileURL(path.join(scratch, 'render.mjs')));
+  const { renderMarketingPage, getPageJsonLd } = await import(pathToFileURL(path.join(scratch, 'render.mjs')));
   const originalFetch = globalThis.fetch;
   let backendRequests = 0;
   globalThis.fetch = () => {
@@ -43,7 +53,7 @@ try {
     body = body.replace(/opacity:0(?=;|")/g, 'opacity:1');
     const filename = route === '/' ? path.join(out, 'index.html') : path.join(out, route.slice(1), 'index.html');
     await fs.mkdir(path.dirname(filename), { recursive: true });
-    await fs.writeFile(filename, documentFor(getRouteMetadata(route), body));
+    await fs.writeFile(filename, documentFor(getRouteMetadata(route), body, getPageJsonLd(getRouteMetadata(route))));
   }
   const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${SEO_ROUTES.map(([route]) => `  <url><loc>${getRouteMetadata(route).canonical}</loc></url>`).join('\n')}\n</urlset>\n`;
   await fs.writeFile(path.join(out, 'sitemap.xml'), sitemap);
