@@ -229,6 +229,20 @@ test("webhook: una richiesta salvata -> esattamente 2 email (admin + cliente), u
   assert.equal(sent.length, 2);
 });
 
+test("webhook: QUOTE_ADMIN_EMAIL_TO (solo server) sposta la notifica admin su una casella di prova", async () => {
+  const db = makeDb({ campaigns: [rapidoRow] });
+  const sent = [];
+  const { handler } = runHandler(emailJs, { db, sent, env: { QUOTE_EMAIL_WEBHOOK_SECRET: SECRET, QUOTE_ADMIN_EMAIL_TO: "qa-admin@example.com" }, extraGlobals: emailGlobals });
+  await handler(webhookRequest());
+  assert.deepEqual(sent.map((m) => m.to).sort(), ["mario@example.com", "qa-admin@example.com"]);
+  // Valore non valido: si torna all'indirizzo fisso.
+  const db2 = makeDb({ campaigns: [rapidoRow] });
+  const sent2 = [];
+  const run2 = runHandler(emailJs, { db: db2, sent: sent2, env: { QUOTE_EMAIL_WEBHOOK_SECRET: SECRET, QUOTE_ADMIN_EMAIL_TO: "non-una-email" }, extraGlobals: emailGlobals });
+  await run2.handler(webhookRequest());
+  assert.ok(sent2.some((m) => m.to === "info@volantinipro.it"));
+});
+
 test("webhook: stessa chiave del vecchio invio dal browser -> nessun doppione se il cliente aveva gia' ricevuto", async () => {
   const db = makeDb({ campaigns: [rapidoRow] });
   db.idem.set(`quote_customer:${ID}`, "sent");

@@ -143,6 +143,15 @@ function timingSafeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
+// Destinatario della notifica admin: deciso SOLO lato server. Di default lo
+// stesso indirizzo fisso del ramo preventivo_admin; il secret
+// QUOTE_ADMIN_EMAIL_TO permette a un ambiente di prova (progetto QA) di
+// mandarla a un'altra casella senza toccare il codice.
+function quoteAdminRecipient(): string {
+  const override = String(Deno.env.get("QUOTE_ADMIN_EMAIL_TO") || "").trim();
+  return override && EMAIL_RE.test(override) ? override : "info@volantinipro.it";
+}
+
 const CAMPAIGN_EMAIL_COLUMNS = "id, title, service_type, status, source, city, quantity, total_amount, start_date, end_date, client_name, client_email, client_phone, created_at, metadata, email_admin_sent_at, email_customer_sent_at";
 
 type WebhookTarget = {
@@ -222,8 +231,7 @@ async function handleQuoteRequestWebhook(req: Request, raw: any): Promise<Respon
       kind: "admin",
       column: "email_admin_sent_at",
       key: `quote_admin:${campaignId}`,
-      // Stesso destinatario fisso del ramo preventivo_admin.
-      to: "info@volantinipro.it",
+      to: quoteAdminRecipient(),
       replyTo: summary.clientEmail || undefined,
       content: buildRequestAdminEmail(summary, siteUrl),
     });
