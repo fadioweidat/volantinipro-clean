@@ -1,4 +1,6 @@
 // send-email-conferma — endpoint email transazionali cliente:
+//  - webhook database (header x-quote-webhook-secret): richiesta salvata in
+//    campaigns -> email admin + cliente, una sola volta (P2, 2026-11-30).
 //  - type "pagamento_ricevuto": solo Admin, destinatario e dati letti dal database (notifica pagamento).
 //  - type "preventivo": invia il riepilogo del preventivo Step4 via email al cliente ("Invia preventivo via email").
 //
@@ -26,6 +28,7 @@ import {
   buildAdminQuoteNotificationEmail,
   buildCustomerQuoteConfirmationEmail,
 } from "../_shared/quoteEmail.ts";
+import { summarizeCampaignRequest, buildRequestAdminEmail, buildRequestCustomerEmail } from "../_shared/requestEmail.ts";
 
 declare const Deno: any;
 
@@ -125,6 +128,127 @@ async function callerIsAdmin(req: Request): Promise<boolean> {
   return !error && data === true;
 }
 
+// --- Webhook "richiesta salvata" (trigger AFTER INSERT su campaigns) ---------
+// Chiamato SOLO dal database (pg_net) con l'header x-quote-webhook-secret.
+// Il body porta solo l'id: tutto il resto viene riletto dalla riga salvata.
+// Una sola email per tipo: chiavi quote_admin:<id> / quote_customer:<id> su
+// edge_idempotency_keys (le stesse usate dal vecchio invio dal browser, cosi'
+// un bundle in cache non puo' generare un doppione) + colonne
+// email_admin_sent_at / email_customer_sent_at sulla campagna.
+
+function timingSafeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+const CAMPAIGN_EMAIL_COLUMNS = "id, title, service_type, status, source, city, quantity, total_amount, start_date, end_date, client_name, client_email, client_phone, created_at, metadata, email_admin_sent_at, email_customer_sent_at";
+
+type WebhookTarget = {
+  kind: "admin" | "customer";
+  column: "email_admin_sent_at" | "email_customer_sent_at";
+  key: string;
+  to: string;
+  replyTo?: string;
+  content: { subject: string; html: string; text: string };
+};
+
+async function deliverWebhookEmail(supabase: any, campaignId: string, target: WebhookTarget, ipHash: string) {
+  const recipientHash = await sha256Hex(target.to);
+  const { data: idem, error: idemErr } = await supabase.rpc("check_idempotency_and_mark", {
+    p_idempotency_key: target.key,
+    p_email_type: target.kind === "admin" ? "preventivo_admin" : "preventivo_cliente",
+    p_recipient_hash: recipientHash,
+    p_ip_hash: ipHash,
+    p_cooldown_seconds: 60,
+    p_ttl_seconds: 86400,
+  });
+  if (idemErr) {
+    console.error("[send-email-conferma] WEBHOOK_IDEMPOTENCY_ERROR", { campaign_id: campaignId, kind: target.kind, code: idemErr.code });
+    return { kind: target.kind, ok: false, code: "IDEMPOTENCY_UNAVAILABLE" };
+  }
+  if (idem && idem.action !== "proceed") {
+    if (idem.action === "dedup") {
+      await supabase.from("campaigns").update({ [target.column]: new Date().toISOString() }).eq("id", campaignId).is(target.column, null);
+    }
+    return { kind: target.kind, ok: idem.action !== "cooldown", skipped: idem.action };
+  }
+
+  const result = await sendTransactionalEmail({ to: target.to, ...target.content, ...(target.replyTo ? { replyTo: target.replyTo } : {}) });
+  if (result.ok) {
+    await supabase.rpc("mark_idempotency_result", { p_idempotency_key: target.key, p_status: "sent", p_provider_message_id: result.id || null });
+    const { error: colErr } = await supabase.from("campaigns").update({ [target.column]: new Date().toISOString() }).eq("id", campaignId).is(target.column, null);
+    if (colErr) console.error("[send-email-conferma] WEBHOOK_MARK_COLUMN_ERROR", { campaign_id: campaignId, kind: target.kind, code: colErr.code });
+    return { kind: target.kind, ok: true, id: result.id };
+  }
+  await supabase.rpc("mark_idempotency_result", { p_idempotency_key: target.key, p_status: "failed", p_error_code: result.code || "SEND_FAILED" });
+  // La richiesta resta salvata: si logga l'errore con l'id per il recupero.
+  console.error("[send-email-conferma] WEBHOOK_SEND_FAILED", { campaign_id: campaignId, kind: target.kind, code: result.code });
+  return { kind: target.kind, ok: false, code: result.code || "SEND_FAILED" };
+}
+
+async function handleQuoteRequestWebhook(req: Request, raw: any): Promise<Response> {
+  const startedAt = Date.now();
+  const expected = String(Deno.env.get("QUOTE_EMAIL_WEBHOOK_SECRET") || "");
+  const provided = String(req.headers.get("x-quote-webhook-secret") || "");
+  if (!expected) {
+    console.error("[send-email-conferma] WEBHOOK_SECRET_NOT_CONFIGURED");
+    return json({ ok: false, code: "WEBHOOK_NOT_CONFIGURED" }, 503);
+  }
+  if (!timingSafeEqual(provided, expected)) return json({ ok: false, code: "FORBIDDEN" }, 403);
+
+  const campaignId = String(raw?.record?.id || "");
+  if (raw?.type !== "INSERT" || raw?.table !== "campaigns" || !/^[0-9a-f-]{36}$/i.test(campaignId)) {
+    return json({ ok: false, code: "INVALID_PAYLOAD" }, 400);
+  }
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return json({ ok: false, code: "SERVER_MISCONFIGURED" }, 503);
+
+  const { data: row, error } = await supabase.from("campaigns").select(CAMPAIGN_EMAIL_COLUMNS).eq("id", campaignId).maybeSingle();
+  if (error) {
+    console.error("[send-email-conferma] WEBHOOK_LOAD_ERROR", { campaign_id: campaignId, code: error.code });
+    return json({ ok: false, code: "LOAD_FAILED" }, 500);
+  }
+  // Riga sparita (es. rollback per zone non valide) o non pubblica: nessuna email.
+  if (!row) return json({ ok: true, skipped: "not_found" });
+  if (row.source !== "quote_requests") return json({ ok: true, skipped: "not_public_request" });
+
+  const siteUrl = String(Deno.env.get("SITE_URL") || "https://www.volantinipro.it").trim() || "https://www.volantinipro.it";
+  const summary = summarizeCampaignRequest(row);
+  const targets: WebhookTarget[] = [];
+  if (!row.email_admin_sent_at) {
+    targets.push({
+      kind: "admin",
+      column: "email_admin_sent_at",
+      key: `quote_admin:${campaignId}`,
+      // Stesso destinatario fisso del ramo preventivo_admin.
+      to: "info@volantinipro.it",
+      replyTo: summary.clientEmail || undefined,
+      content: buildRequestAdminEmail(summary, siteUrl),
+    });
+  }
+  if (!row.email_customer_sent_at) {
+    if (summary.clientEmail) {
+      targets.push({
+        kind: "customer",
+        column: "email_customer_sent_at",
+        key: `quote_customer:${campaignId}`,
+        to: summary.clientEmail,
+        replyTo: "info@volantinipro.it",
+        content: buildRequestCustomerEmail(summary, siteUrl),
+      });
+    } else {
+      console.error("[send-email-conferma] WEBHOOK_CUSTOMER_EMAIL_INVALID", { campaign_id: campaignId });
+    }
+  }
+
+  const ipHash = await sha256Hex("database-webhook");
+  const results = await Promise.all(targets.map((t) => deliverWebhookEmail(supabase, campaignId, t, ipHash)));
+  console.log(JSON.stringify({ fn: "send-email-conferma", event: "webhook_done", campaign_id: campaignId, ms: Date.now() - startedAt, results }));
+  return json({ ok: results.every((r) => r.ok), results });
+}
+
 serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ ok: false, code: "METHOD_NOT_ALLOWED" }, 405);
@@ -136,6 +260,8 @@ serve(async (req: Request) => {
     return json({ ok: false, code: "INVALID_JSON" }, 400);
   }
   if (!raw || typeof raw !== "object") return json({ ok: false, code: "INVALID_PAYLOAD" }, 400);
+
+  if (req.headers.has("x-quote-webhook-secret")) return handleQuoteRequestWebhook(req, raw);
 
   const type = String(raw.type || "");
   const clientIp = extractClientIp(req);

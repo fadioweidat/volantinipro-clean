@@ -42,14 +42,15 @@ test("expired-link message tells the customer to use the most recent email", () 
   assert.match(read("src/auth/session.js"), /Il magic link è scaduto o non è più valido\. Usa il link dell'email più recente: ogni nuova richiesta annulla quelle precedenti\./);
 });
 
-test("Step 4 save: slow notice after 10 s, stop after 60 s with a clear, retry-safe message", async () => {
+test("Public submits: slow notice after 10 s, stop after 20 s with a clear, retry-safe message (P2)", async () => {
   assert.equal(CAMPAIGN_SAVE_SLOW_NOTICE_MS, 10000);
-  assert.equal(CAMPAIGN_SAVE_TIMEOUT_MS, 60000);
-  await assert.rejects(withCampaignSaveTimeout(new Promise(() => {}), 20), (err) => isCampaignSaveTimeout(err) && /premi di nuovo «Conferma»/.test(err.message));
+  assert.equal(CAMPAIGN_SAVE_TIMEOUT_MS, 20000);
+  await assert.rejects(withCampaignSaveTimeout(new Promise(() => {}), 20), (err) => isCampaignSaveTimeout(err) && /20 secondi.*premi «Riprova».*non verrà duplicata/.test(err.message));
   assert.deepEqual(await withCampaignSaveTimeout(Promise.resolve({ data: 1 }), 50), { data: 1 });
   await assert.rejects(withCampaignSaveTimeout(Promise.reject(new Error("boom")), 50), (err) => err.message === "boom" && !isCampaignSaveTimeout(err));
   const step4 = read("src/pages/public/configurator/Step4.jsx");
-  assert.match(step4, /res = await withCampaignSaveTimeout\(submitPublicCampaign\(payload\)\);/);
+  assert.match(step4, /res = await withCampaignSaveTimeout\(submitPublicCampaign\(request\)\);/);
+  assert.match(read("src/pages/public/QuickQuotePage.jsx"), /await withCampaignSaveTimeout\(submitPublicCampaign\(payload\)\)/);
   assert.match(step4, /setTimeout\(\(\) => setSaveSlowNotice\(CAMPAIGN_SAVE_SLOW_MESSAGE\), CAMPAIGN_SAVE_SLOW_NOTICE_MS\)/);
   assert.match(step4, /isCampaignSaveTimeout\(err\) \? err\.message : "Errore durante il salvataggio della campagna: "/);
   assert.match(read("src/pages/public/configurator/step4/Step4CampaignActionsPanel.jsx"), /\{savingCampaign && saveSlowNotice && <div role="status" aria-live="polite"/);

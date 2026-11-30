@@ -269,7 +269,10 @@ test("20260912120000_consultation_requests.sql: nessun anon policy (firewall ser
 
 test("send-consultation-request/index.ts: restituisce persisted: true e emailDispatched", () => {
   assert.ok(edgeSrc.includes("persisted: true"), "Edge Function deve restituire persisted: true");
-  assert.ok(edgeSrc.includes("emailDispatched: emailResult.ok"), "Edge Function deve restituire emailDispatched");
+  assert.ok(edgeSrc.includes("emailDispatched: adminResult.ok"), "Edge Function deve restituire emailDispatched");
+  // P2: conferma al cliente solo se ha lasciato l email, la richiesta resta salvata.
+  assert.ok(edgeSrc.includes("spec.email ? buildConsultationCustomerEmail(spec, requestId) : null"), "conferma cliente solo con email");
+  assert.ok(edgeSrc.includes("customerEmailDispatched"), "esito email cliente restituito");
 });
 
 test("sendConsultationRequest.js: espone persisted nel risultato", () => {

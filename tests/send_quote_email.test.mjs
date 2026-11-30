@@ -146,31 +146,38 @@ test("send-email-conferma: contenuto conferma/pagamento_ricevuto invariato (stes
   assert.match(src, /pagamento_ricevuto/);
 });
 
-// ── Frontend: src/api/sendEmailConferma.js ─────────────────────────────────
-test("sendQuoteByEmail: non lancia mai, ritorna sempre {ok, code?}", () => {
+// ── Frontend: src/api/sendEmailConferma.js (P2: nessun invio preventivo dal browser) ──
+test("sendEmailConferma.js: il browser non invia piu' email di preventivo (le invia il server dalla riga salvata)", () => {
   const src = read("src/api/sendEmailConferma.js");
-  assert.match(src, /export async function sendQuoteByEmail/);
-  assert.match(src, /type:\s*"preventivo"/);
+  assert.doesNotMatch(src, /export async function sendQuoteByEmail/);
+  assert.doesNotMatch(src, /preventivo_admin|preventivo_cliente|type:\s*"preventivo"/);
+  assert.match(src, /export async function sendPaymentReceivedEmail/);
   assert.doesNotMatch(src, /RESEND/);
 });
 
 // ── Frontend: Step4SendQuoteEmail.jsx ──────────────────────────────────────
-test("Step4SendQuoteEmail: disabilita il pulsante durante l'invio (niente doppio invio da doppio click)", () => {
+test("Step4SendQuoteEmail: niente doppio invio (durante l'invio e dopo la registrazione)", () => {
   const src = read("src/pages/public/configurator/step4/Step4SendQuoteEmail.jsx");
-  assert.match(src, /disabled=\{status === "sending"\}/);
-  assert.match(src, /if \(status === "sending"\) return;/);
+  assert.match(src, /disabled=\{status === "sending" \|\| status === "sent"\}/);
+  assert.match(src, /if \(status === "sending" \|\| status === "sent"\) return;/);
 });
 
-test("Step4SendQuoteEmail: se l'email manca chiede solo l'email (nessun altro campo obbligatorio)", () => {
+test("Step4SendQuoteEmail: registra la richiesta via onSendQuoteRequest e mostra l'ID reale in un toast", () => {
   const src = read("src/pages/public/configurator/step4/Step4SendQuoteEmail.jsx");
+  assert.match(src, /await onSendQuoteRequest\(\{ nome, email \}\)/);
+  assert.match(src, /res\?\.ok && res\.id/);
+  assert.match(src, /setToastVisible\(true\)/);
+  assert.match(src, /ID \{savedId\}/);
+  assert.doesNotMatch(src, /sendQuoteByEmail|randomUUID/);
+  // Chiede nome ed email solo se mancano (il salvataggio richiede entrambi).
   assert.match(src, /setStatus\("asking"\)/);
   assert.match(src, /type="email"/);
-  assert.doesNotMatch(src, /type="tel"|type="text"/);
+  assert.doesNotMatch(src, /type="tel"/);
 });
 
 test("Step4SendQuoteEmail: non blocca il download PDF, e il fallback riusa i contatti ufficiali (non hardcoded)", () => {
   const src = read("src/pages/public/configurator/step4/Step4SendQuoteEmail.jsx");
-  assert.match(src, /Non siamo riusciti a inviare l'email\. Puoi comunque scaricare il PDF oppure contattarci\./);
+  assert.match(src, /Puoi comunque scaricare il PDF oppure contattarci\./);
   assert.match(src, /handleDownloadPdf/);
   assert.match(src, /buildInfoWhatsAppUrl/);
   assert.match(src, /buildInfoMailtoUrl/);
@@ -178,17 +185,19 @@ test("Step4SendQuoteEmail: non blocca il download PDF, e il fallback riusa i con
   assert.doesNotMatch(src, /mailto:[a-z]/i);
 });
 
-test("Step4SendQuoteEmail: nessun secret/token/service-role nel payload costruito lato client", () => {
+test("Step4SendQuoteEmail: nessun secret/token/service-role nel client", () => {
   const src = read("src/pages/public/configurator/step4/Step4SendQuoteEmail.jsx");
   assert.doesNotMatch(src, /service.?role/i);
   assert.doesNotMatch(src, /RESEND/);
   assert.doesNotMatch(src, /access_token|auth\.token/i);
 });
 
-test("Step4SendQuoteEmail: grandTotal viene passato as-is da quotePdfData, nessun ricalcolo", () => {
-  const src = read("src/pages/public/configurator/step4/Step4SendQuoteEmail.jsx");
-  assert.match(src, /grandTotal:\s*pricing\.grandTotal/);
-  assert.doesNotMatch(src, /grandTotal\s*[*+/-]/);
+test("Step4.jsx: 'Invia via email' salva con lo stesso payload della conferma (request_stage preventivo_inviato), nessun ricalcolo", () => {
+  const src = read("src/pages/public/configurator/Step4.jsx");
+  assert.match(src, /buildCampaignRequestPayload\("preventivo_inviato"\)/);
+  assert.match(src, /buildCampaignRequestPayload\("conferma_avvio"\)/);
+  assert.match(src, /saveCampaignRequest\(payload, emailRequestKeysRef\.current\)/);
+  assert.match(src, /onSendQuoteRequest=\{handleSendQuoteRequest\}/);
 });
 
 // ── Wiring: bottone reale in Step4CampaignActionsPanel ─────────────────────

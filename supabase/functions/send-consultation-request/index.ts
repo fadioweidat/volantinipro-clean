@@ -21,6 +21,7 @@ import { sendTransactionalEmail } from "../_shared/sendTransactionalEmail.ts";
 import {
   sanitizeConsultationSpec,
   buildConsultationRequestEmail,
+  buildConsultationCustomerEmail,
 } from "../_shared/consultationRequestEmail.ts";
 
 declare const Deno: any;
@@ -176,33 +177,71 @@ serve(async (req: Request) => {
   }
   const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
+  // Chiave di idempotenza generata dal browser al primo click (P2): un
+  // "Riprova" dopo timeout restituisce la richiesta gia' salvata, senza
+  // seconda riga e senza seconde email.
+  const clientRequestIdRaw = typeof raw?.client_request_id === "string" ? raw.client_request_id.trim() : "";
+  const clientRequestId = /^[A-Za-z0-9-]{8,100}$/.test(clientRequestIdRaw) ? clientRequestIdRaw : null;
+
+  if (clientRequestId) {
+    const { data: existing } = await supabase
+      .from("consultation_requests")
+      .select("id")
+      .eq("client_request_id", clientRequestId)
+      .limit(1)
+      .maybeSingle();
+    if (existing?.id) {
+      return json({ ok: true, id: existing.id, persisted: true, deduped: true });
+    }
+  }
+
   // 1) Salvataggio DB (prioritario — il dato deve essere persisted anche se l'email fallisce)
-  const { data: dbRow, error: dbError } = await supabase
+  const insertRow: Record<string, unknown> = {
+    nome: spec.nome,
+    telefono: spec.telefono,
+    email: spec.email || null,
+    comune: spec.comune,
+    servizio: spec.servizio,
+    quantita: spec.quantita,
+    timing: spec.timing,
+    custom_date:
+      spec.timing === "custom" &&
+      typeof spec.customDate === "string" &&
+      /^\d{4}-\d{2}-\d{2}$/.test(spec.customDate)
+        ? spec.customDate
+        : null,
+    messaggio: spec.messaggio || null,
+    source: "consultant_form",
+    status: "new",
+    ...(clientRequestId ? { client_request_id: clientRequestId } : {}),
+  };
+  let { data: dbRow, error: dbError } = await supabase
     .from("consultation_requests")
-    .insert([
-      {
-        nome: spec.nome,
-        telefono: spec.telefono,
-        email: spec.email || null,
-        comune: spec.comune,
-        servizio: spec.servizio,
-        quantita: spec.quantita,
-        timing: spec.timing,
-        custom_date:
-          spec.timing === "custom" &&
-          typeof spec.customDate === "string" &&
-          /^\d{4}-\d{2}-\d{2}$/.test(spec.customDate)
-            ? spec.customDate
-            : null,
-        messaggio: spec.messaggio || null,
-        source: "consultant_form",
-        status: "new",
-      },
-    ])
+    .insert([insertRow])
     .select("id")
     .single();
 
-  if (dbError) {
+  if (dbError && clientRequestId && dbError.code === "23505") {
+    // Due tentativi concorrenti con la stessa chiave: vince il primo.
+    const { data: raced } = await supabase
+      .from("consultation_requests")
+      .select("id")
+      .eq("client_request_id", clientRequestId)
+      .limit(1)
+      .maybeSingle();
+    if (raced?.id) return json({ ok: true, id: raced.id, persisted: true, deduped: true });
+  }
+  if (dbError && clientRequestId && /client_request_id/.test(`${dbError.message || ""}`)) {
+    // Colonna non ancora creata (SQL P2 non eseguito): salva senza chiave.
+    delete insertRow.client_request_id;
+    ({ data: dbRow, error: dbError } = await supabase
+      .from("consultation_requests")
+      .insert([insertRow])
+      .select("id")
+      .single());
+  }
+
+  if (dbError || !dbRow?.id) {
     console.error("consultation_requests insert error:", dbError);
     return json(
       { ok: false, code: "DB_ERROR", error: "Errore salvataggio richiesta" },
@@ -210,45 +249,62 @@ serve(async (req: Request) => {
     );
   }
 
-  const requestId: string = dbRow?.id ?? "unknown";
+  const requestId: string = dbRow.id;
 
-  // 2) Invio email (best-effort: non blocca la risposta se Resend non configurato)
-  const to = internalRecipient();
-  const emailContent = buildConsultationRequestEmail(spec);
-  let emailResult: { ok: boolean; id?: string; code?: string } = {
-    ok: false,
-    code: "EMAIL_NOT_ATTEMPTED",
-  };
-
-  try {
-    emailResult = await sendTransactionalEmail({
-      to,
-      subject: emailContent.subject,
-      html: emailContent.html,
-      text: emailContent.text,
-      replyTo: spec.email,
-    });
-
-    if (!emailResult.ok) {
-      // Log lato server — non espone dettagli al browser
-      console.error(
-        "Email send failed after DB insert:",
-        emailResult.code,
-        emailResult.error
-      );
+  // 2) Email (best-effort: la richiesta resta salvata anche se falliscono).
+  //    - interna a VolantiniPro (come prima);
+  //    - conferma al cliente, solo se ha lasciato un'email.
+  async function sendSafely(kind: "admin" | "customer", input: Parameters<typeof sendTransactionalEmail>[0]) {
+    try {
+      const result = await sendTransactionalEmail(input);
+      if (!result.ok) {
+        console.error("[send-consultation-request] EMAIL_SEND_FAILED", { request_id: requestId, kind, code: result.code });
+      }
+      return result;
+    } catch (err: any) {
+      console.error("[send-consultation-request] EMAIL_EXCEPTION", { request_id: requestId, kind, message: err?.message || String(err) });
+      return { ok: false, code: "EMAIL_EXCEPTION" } as { ok: boolean; id?: string; code?: string };
     }
-  } catch (err: any) {
-    console.error("Email send exception:", err?.message || err);
-    emailResult = { ok: false, code: "EMAIL_EXCEPTION" };
+  }
+
+  const adminContent = buildConsultationRequestEmail(spec);
+  const customerContent = spec.email ? buildConsultationCustomerEmail(spec, requestId) : null;
+  const [adminResult, customerResult] = await Promise.all([
+    sendSafely("admin", {
+      to: internalRecipient(),
+      subject: adminContent.subject,
+      html: adminContent.html,
+      text: adminContent.text,
+      replyTo: spec.email,
+    }),
+    customerContent && spec.email
+      ? sendSafely("customer", {
+          to: spec.email,
+          subject: customerContent.subject,
+          html: customerContent.html,
+          text: customerContent.text,
+        })
+      : Promise.resolve(null),
+  ]);
+
+  const sentAt = new Date().toISOString();
+  const sentColumns: Record<string, string> = {};
+  if (adminResult.ok) sentColumns.email_admin_sent_at = sentAt;
+  if (customerResult?.ok) sentColumns.email_customer_sent_at = sentAt;
+  if (Object.keys(sentColumns).length) {
+    const { error: markError } = await supabase.from("consultation_requests").update(sentColumns).eq("id", requestId);
+    if (markError) {
+      console.error("[send-consultation-request] MARK_SENT_FAILED", { request_id: requestId, code: markError.code });
+    }
   }
 
   // Il salvataggio DB è avvenuto → risposta ok al client.
-  // L'email è best-effort; il failure non ritorna errore al cliente e non perde il lead.
   return json({
     ok: true,
     id: requestId,
     persisted: true,
-    emailDispatched: emailResult.ok,
-    emailCode: emailResult.ok ? undefined : emailResult.code,
+    emailDispatched: adminResult.ok,
+    emailCode: adminResult.ok ? undefined : adminResult.code,
+    customerEmailDispatched: customerResult ? customerResult.ok : null,
   });
 });

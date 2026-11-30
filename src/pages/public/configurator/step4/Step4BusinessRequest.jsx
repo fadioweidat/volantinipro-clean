@@ -17,7 +17,7 @@ function amountLabel(data) {
 }
 
 /** Fine del percorso Business: riepilogo delle risposte e invio, senza prezzo. */
-export function Step4BusinessRequest({ data, clientForm, setClientForm, canConfirm, confirmProblem, savingCampaign, saveError, saveNotice, sent, onConfirm, onBack, onViewMap, onHome }) {
+export function Step4BusinessRequest({ data, clientForm, setClientForm, canConfirm, confirmProblem, savingCampaign, saveError, saveNotice, sent, savedCampaignId = null, onConfirm, onBack, onViewMap, onHome }) {
   const mapAreas = Array.isArray(data.businessMapAreas) ? data.businessMapAreas : [];
   const rows = [
     ["Comune o zona", data.businessZone || data.cityName || "Da definire"],
@@ -34,6 +34,11 @@ export function Step4BusinessRequest({ data, clientForm, setClientForm, canConfi
       <div style={{ maxWidth: 640, margin: "0 auto", padding: "56px 20px 120px", fontFamily: FONT, color: "#fff", textAlign: "center" }}>
         <h1 style={{ fontSize: 28, margin: "0 0 12px" }}>Richiesta inviata</h1>
         <p role="status" style={{ fontSize: 16, lineHeight: 1.6, color: "rgba(255,255,255,.78)", margin: "0 0 26px" }}>{BUSINESS_CONFIRMATION}.</p>
+        {savedCampaignId && (
+          <p style={{ fontSize: 14, color: "rgba(255,255,255,.7)", margin: "0 0 26px" }}>
+            ID richiesta: <b style={{ color: "#fff", wordBreak: "break-all" }}>{savedCampaignId}</b>. Ti abbiamo inviato l’email di conferma.
+          </p>
+        )}
         <button type="button" onClick={onHome} style={{ padding: "12px 24px", borderRadius: 10, border: "none", background: "#E8571A", color: "#fff", fontFamily: FONT, fontSize: 14, fontWeight: 800, cursor: "pointer" }}>Torna alla home</button>
       </div>
     );

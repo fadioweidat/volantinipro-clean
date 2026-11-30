@@ -1,14 +1,15 @@
-// Step 4 "Conferma": submit-campaign-request had no client limit, so a slow
-// database left "Salvataggio in corso..." on screen with no end. After 10 s the
-// customer is told it is taking longer; after 60 s the wait stops with a clear
-// message. A retry is safe: the Edge Function returns the campaign already
-// created when the same request (same email, comune, quantity, amount, zones)
-// arrives again within 10 minutes (submission fingerprint).
+// Limite client per ogni submit pubblico (Preventivo Rapido, Step 4 "Conferma",
+// Step 4 "Invia preventivo via email", consulente). Prima il Rapido non aveva
+// alcun limite e restava su "Invio in corso…" oltre 70 s. Dopo 10 s si avvisa
+// che sta richiedendo più del solito; a 20 s l'attesa si ferma con un messaggio
+// chiaro e "Riprova". Il riprova è sicuro: ogni richiesta porta una chiave di
+// idempotenza (client_request_id) creata al primo click, e il server restituisce
+// la richiesta già salvata invece di crearne una seconda.
 export const CAMPAIGN_SAVE_SLOW_NOTICE_MS = 10000;
-export const CAMPAIGN_SAVE_TIMEOUT_MS = 60000;
+export const CAMPAIGN_SAVE_TIMEOUT_MS = 20000;
 export const CAMPAIGN_SAVE_TIMEOUT_CODE = "campaign_save_timeout";
 export const CAMPAIGN_SAVE_SLOW_MESSAGE = "Il salvataggio sta richiedendo più del solito. Non chiudere la pagina.";
-export const CAMPAIGN_SAVE_TIMEOUT_MESSAGE = "Il server non ha confermato il salvataggio entro 60 secondi. La richiesta potrebbe essere comunque arrivata: premi di nuovo «Conferma». Se era già stata salvata non verrà duplicata.";
+export const CAMPAIGN_SAVE_TIMEOUT_MESSAGE = "Il server non ha risposto entro 20 secondi. La richiesta potrebbe essere comunque arrivata: premi «Riprova». Se era già stata salvata non verrà duplicata.";
 
 export function withCampaignSaveTimeout(promise, ms = CAMPAIGN_SAVE_TIMEOUT_MS) {
   let timer;

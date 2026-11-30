@@ -7,6 +7,7 @@ import { useIsMobile } from "../../../hooks/useIsMobile.js";
 import { AnimatePresence, motion } from "framer-motion";
 import { submitPublicCampaign, AUTH_EXPIRED_MESSAGE, clearExpiredSupabaseSession, ensureRestSessionFromSdk, getStoredSupabaseSession, hasSupabaseConfig, isAuthTokenExpiredError, isStoredSupabaseSessionExpired, saveCampaign } from "../../../lib/supabaseClient.js";
 import { CAMPAIGN_SAVE_SLOW_MESSAGE, CAMPAIGN_SAVE_SLOW_NOTICE_MS, isCampaignSaveTimeout, withCampaignSaveTimeout } from "../../../lib/campaignSaveTimeout.js";
+import { campaignRequestSignature, createRequestKeyStore } from "../../../lib/requestIdempotency.js";
 import { buildExtraServicesById, buildExtraServicesRegistry, buildOptionalExtras, buildSvcCommercial, normalizeSelectedExtras } from "../../../lib/extraServicesRegistry.js";
 import { calculatePrintPrice } from "../../../lib/pricing/printPricing.js";
 import { BUSINESS_DELIVERY_METHODS, BUSINESS_MATERIAL_LOCATIONS, BUSINESS_OBJECTIVES, BUSINESS_PROOF_OPTIONS, BUSINESS_RECIPIENTS, businessCategoryLabel, businessOptionLabel, calculateBusinessMaterials, calculateBusinessOperationalPlan } from "../../../lib/business/business-config.js";
@@ -68,6 +69,11 @@ export function Step4({
   const [sent, setSent] = useState(false);
   const [savingCampaign, setSavingCampaign] = useState(false);
   const campaignSaveInFlightRef = useRef(false);
+  // Chiavi di idempotenza (P2): una per "Conferma", una per "Invia via email".
+  const confirmRequestKeysRef = useRef(null);
+  if (!confirmRequestKeysRef.current) confirmRequestKeysRef.current = createRequestKeyStore();
+  const emailRequestKeysRef = useRef(null);
+  if (!emailRequestKeysRef.current) emailRequestKeysRef.current = createRequestKeyStore();
   const { cliente } = useCliente();
   const [clientForm, setClientForm] = useState({ nome: cliente?.nome || '', email: cliente?.email || '', telefono: cliente?.telefono || '', azienda: cliente?.company_name || '' });
   const [campaignSaveError, setCampaignSaveError] = useState(null);
@@ -1433,25 +1439,9 @@ export function Step4({
     else if (onHome) onHome(u);
     else window.location.href = "/" + u;
   }
-  async function handleConfirmCampaign() {
-    // Una sola campagna per preventivo: niente secondo invio in corso o dopo il salvataggio
-    // (il server deduplica solo richieste identiche entro 10 minuti).
-    if (!canConfirm || campaignSaveInFlightRef.current || sent || savedCampaign?.id) return;
-    
-    // Validazione form
-    if (!clientForm.nome || !clientForm.email) {
-      setCampaignSaveError("Compila Nome e Email per procedere.");
-      return;
-    }
-
-    campaignSaveInFlightRef.current = true;
-    setSavingCampaign(true);
-    setCampaignSaveError(null);
-    setShowLoginRequired(false);
-
-    try {
-      setConfirmSyncStatus("Inoltro richiesta in corso...");
-
+  // Payload della richiesta, condiviso da "Conferma e avvia la campagna" e da
+  // "Invia preventivo via email" (P2): stessi dati, cambia solo request_stage.
+  function buildCampaignRequestPayload(requestStage) {
       // Zone strutturate per comune/sotto-zona, non solo il nome nel title/city: source
       // of truth per campaign_zones lato Edge Function. Preserva l'identita' territoriale
       // end-to-end: NIL resta NIL, Radius resta Radius con centro e raggio in metri,
@@ -1587,6 +1577,72 @@ export function Step4({
       };
 
       const payload = isB2B ? buildOnProjectPayload(quotePayload, data) : quotePayload;
+      return { ...payload, metadata: { ...(payload.metadata || {}), request_stage: requestStage } };
+  }
+
+  // Salvataggio con timeout (20 s) e chiave di idempotenza: un "Riprova" dopo
+  // timeout restituisce la richiesta gia' salvata. Solo un ID reale del database.
+  async function saveCampaignRequest(payload, keyStore, { slowNotice = false } = {}) {
+    const request = { ...payload, client_request_id: keyStore.keyFor(campaignRequestSignature(payload)) };
+    const slowTimer = slowNotice ? setTimeout(() => setSaveSlowNotice(CAMPAIGN_SAVE_SLOW_MESSAGE), CAMPAIGN_SAVE_SLOW_NOTICE_MS) : null;
+    let res;
+    try {
+      res = await withCampaignSaveTimeout(submitPublicCampaign(request));
+    } finally {
+      if (slowTimer) clearTimeout(slowTimer);
+      if (slowNotice) setSaveSlowNotice(null);
+    }
+    if (res?.error) throw new Error(res.error.message || "Errore API Edge Function");
+    const savedRow = res?.data?.campaign || {};
+    if (!savedRow.id) throw new Error("Il server non ha restituito l'ID della richiesta.");
+    keyStore.reset();
+    return savedRow;
+  }
+
+  // "Invia preventivo via email": registra la richiesta (stato preventivo_inviato)
+  // e lascia al server l'invio delle email, come per la conferma.
+  async function handleSendQuoteRequest({ nome, email }) {
+    if (!hasSupabaseConfig()) return { ok: false, message: "Servizio non disponibile in questo ambiente." };
+    try {
+      const base = buildCampaignRequestPayload("preventivo_inviato");
+      const payload = { ...base, title: `Preventivo inviato via email (${nome})`, client_name: nome, client_email: email };
+      const savedRow = await saveCampaignRequest(payload, emailRequestKeysRef.current);
+      return { ok: true, id: savedRow.id };
+    } catch (err) {
+      console.warn("Quote email request save failed", err);
+      logError({
+        category: ERROR_CATEGORIES.SUBMIT_CAMPAIGN,
+        module: "Step4.handleSendQuoteRequest",
+        message: err?.message || "Salvataggio richiesta preventivo fallito",
+        severity: ERROR_SEVERITY.ERROR,
+      });
+      return {
+        ok: false,
+        message: isCampaignSaveTimeout(err)
+          ? err.message
+          : "Non siamo riusciti a registrare la richiesta. Premi «Riprova»: se era già stata salvata non verrà duplicata.",
+      };
+    }
+  }
+
+  async function handleConfirmCampaign() {
+    // Una sola campagna per preventivo: niente secondo invio in corso o dopo il salvataggio.
+    if (!canConfirm || campaignSaveInFlightRef.current || sent || savedCampaign?.id) return;
+
+    // Validazione form
+    if (!clientForm.nome || !clientForm.email) {
+      setCampaignSaveError("Compila Nome e Email per procedere.");
+      return;
+    }
+
+    campaignSaveInFlightRef.current = true;
+    setSavingCampaign(true);
+    setCampaignSaveError(null);
+    setShowLoginRequired(false);
+
+    try {
+      setConfirmSyncStatus("Inoltro richiesta in corso...");
+      const payload = buildCampaignRequestPayload("conferma_avvio");
 
       if (!hasSupabaseConfig()) {
         setSent(true);
@@ -1594,19 +1650,10 @@ export function Step4({
         return;
       }
 
-      const slowTimer = setTimeout(() => setSaveSlowNotice(CAMPAIGN_SAVE_SLOW_MESSAGE), CAMPAIGN_SAVE_SLOW_NOTICE_MS);
-      let res;
-      try {
-        res = await withCampaignSaveTimeout(submitPublicCampaign(payload));
-      } finally {
-        clearTimeout(slowTimer);
-        setSaveSlowNotice(null);
-      }
-      
-      if (res.error) throw new Error(res.error.message || "Errore API Edge Function");
-
-      const savedRow = res.data?.campaign || {};
-      const id = savedRow?.id;
+      const savedRow = await saveCampaignRequest(payload, confirmRequestKeysRef.current, { slowNotice: true });
+      const id = savedRow.id;
+      // Salvataggio riuscito: via "Inoltro richiesta in corso…", si mostra la conferma con l'ID.
+      setConfirmSyncStatus("");
       setSavedCampaign(savedRow);
       setSent(true);
       setData?.((prev) => ({ ...prev, quoteSubmitted: true }));
@@ -1707,7 +1754,7 @@ export function Step4({
       }}>{sub}</div>
       </div>
     </div>;
-  if (isB2B) return <Step4BusinessRequest data={data} clientForm={clientForm} setClientForm={setClientForm} canConfirm={canConfirm} confirmProblem={confirmProblem} savingCampaign={savingCampaign} saveError={campaignSaveError} saveNotice={saveSlowNotice || confirmSyncStatus} sent={sent} onConfirm={handleConfirmCampaign} onBack={onBack} onViewMap={area => {
+  if (isB2B) return <Step4BusinessRequest data={data} clientForm={clientForm} setClientForm={setClientForm} canConfirm={canConfirm} confirmProblem={confirmProblem} savingCampaign={savingCampaign} saveError={campaignSaveError} saveNotice={saveSlowNotice || confirmSyncStatus} sent={sent} savedCampaignId={savedCampaign?.id || null} onConfirm={handleConfirmCampaign} onBack={onBack} onViewMap={area => {
     if (area) {
       const hasCoordinates = Number.isFinite(Number(area.lat)) && Number.isFinite(Number(area.lng)) && area.lat != null && area.lng != null;
       const mapCity = hasCoordinates ? { ...area, label: area.label || area.name } : null;
@@ -3214,6 +3261,7 @@ export function Step4({
               onBack={onBack}
               data={data}
               handleOpenSavedCampaign={handleOpenSavedCampaign}
+              onSendQuoteRequest={handleSendQuoteRequest}
             />
           </div>
         </div>

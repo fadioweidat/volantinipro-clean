@@ -1,6 +1,7 @@
 import { SUPPORT_PHONE_DISPLAY, SUPPORT_PHONE_TEL_HREF } from "../../lib/contactConfig.js";
 import { BUSINESS_RESPONSE_TIME } from "../../lib/business/businessOnProject.js";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { createRequestKeyStore, requestSignature } from "../../lib/requestIdempotency.js";
 import { TimingUrgencyPicker } from "../../components/TimingUrgencyPicker.jsx";
 import { trackConsultationRequested } from "../../lib/analytics/siteEvents.js";
 import { sendConsultationRequest } from "../../api/sendConsultationRequest.js";
@@ -97,6 +98,10 @@ export default function ConsultantPage({ onStart, data }) {
   const [fieldErrors, setFieldErrors] = useState({});
   // Messaggio di errore server
   const [serverError, setServerError] = useState("");
+  // Chiave di idempotenza: nasce al primo click, resta uguale per "Riprova".
+  const requestKeysRef = useRef(null);
+  if (!requestKeysRef.current) requestKeysRef.current = createRequestKeyStore();
+  const [savedRequestId, setSavedRequestId] = useState(null);
 
   const setField = (key) => (e) => {
     setForm((prev) => ({ ...prev, [key]: e.target.value }));
@@ -129,7 +134,11 @@ export default function ConsultantPage({ onStart, data }) {
       // Fire analytics (fire-and-forget, non blocca il submit)
       trackConsultationRequested();
 
+      const clientRequestId = requestKeysRef.current.keyFor(requestSignature([
+        form.nome, form.telefono, form.email, form.comune, form.service, form.qty, timing, customDate, form.messaggio,
+      ]));
       const result = await sendConsultationRequest({
+        clientRequestId,
         nome: form.nome,
         telefono: form.telefono,
         email: form.email,
@@ -142,11 +151,15 @@ export default function ConsultantPage({ onStart, data }) {
       });
 
       if (result.ok) {
+        requestKeysRef.current.reset();
+        setSavedRequestId(result.id);
         setSubmitState("success");
       } else {
         // Backend error — preserva i dati compilati
         const codeMsg = result.code === "RATE_LIMITED"
           ? "Troppe richieste. Attendi qualche minuto e riprova."
+          : result.code === "TIMEOUT"
+          ? "Il server non ha risposto entro 20 secondi. La richiesta potrebbe essere comunque arrivata: premi «Riprova». Se era già stata salvata non verrà duplicata."
           : result.code === "NETWORK_ERROR"
           ? "Errore di rete. Controlla la connessione e riprova."
           : "Non siamo riusciti a inviare la richiesta. Riprova oppure contattaci su WhatsApp.";
@@ -312,7 +325,7 @@ export default function ConsultantPage({ onStart, data }) {
               style={submitBtnStyle}
               aria-busy={isSending}
             >
-              {isSending ? "Invio in corso..." : isSuccess ? "Richiesta inviata ✓" : "Invia richiesta"}
+              {isSending ? "Invio in corso..." : isSuccess ? "Richiesta inviata ✓" : submitState === "error" ? "Riprova" : "Invia richiesta"}
             </button>
             <button
               type="button"
@@ -342,7 +355,7 @@ export default function ConsultantPage({ onStart, data }) {
                 fontFamily: F.sans, fontSize: 13, color: C.green, lineHeight: 1.5,
               }}
             >
-              ✓ Richiesta inviata correttamente. Ti ricontattiamo {BUSINESS_RESPONSE_TIME}.
+              ✓ Richiesta inviata correttamente{savedRequestId ? ` (ID ${savedRequestId})` : ""}. {form.email ? "Ti abbiamo inviato un’email di conferma. " : ""}Ti ricontattiamo {BUSINESS_RESPONSE_TIME}.
             </div>
           )}
 
