@@ -28,7 +28,8 @@ import { buildQuickQuoteDistributionZones } from "../../lib/quickQuote/quickQuot
 import { calculateDistributionZonePrice } from "../../lib/pricing/distributionPricing.js";
 import { formatOperationalMarginNote } from "../../lib/doorToDoorCoverage.js";
 import { submitPublicCampaign } from "../../lib/supabaseClient.js";
-import { sendQuoteAdminNotification, sendQuoteCustomerConfirmation } from "../../api/sendEmailConferma.js";
+import { isCampaignSaveTimeout, withCampaignSaveTimeout } from "../../lib/campaignSaveTimeout.js";
+import { campaignRequestSignature, createRequestKeyStore } from "../../lib/requestIdempotency.js";
 import { trackQuoteCompleted } from "../../lib/analytics/siteEvents.js";
 import { H2H_FLYERS_ESTIMATE_NOTE, H2H_HOUR_OPTIONS, H2H_HOURLY_RATE_EUR, H2H_MIN_HOURS_PER_OUTING, H2H_TRAVEL_NOTE, calculateHandToHandPricing, describeHandToHandCalculation, handToHandNeedsTravel, handToHandPlanningFlyers } from "../../lib/pricing/handToHandPricing.js";
 
@@ -141,8 +142,11 @@ export default function QuickQuotePage({ onStart, onContact, data }) {
     telefono: data?.phone || data?.telefono || "",
   });
   const [clientErrors, setClientErrors] = useState({});
-  const [submitState, setSubmitState] = useState("idle"); // idle | submitting | success | partial_success | error
+  const [submitState, setSubmitState] = useState("idle"); // idle | submitting | success | error
   const [submitError, setSubmitError] = useState("");
+  // Chiave di idempotenza: nasce al primo click, resta uguale per "Riprova".
+  const requestKeysRef = useRef(null);
+  if (!requestKeysRef.current) requestKeysRef.current = createRequestKeyStore();
   const [savedCampaignId, setSavedCampaignId] = useState(null);
   const [savedQuoteData, setSavedQuoteData] = useState(null);
 
@@ -608,6 +612,7 @@ export default function QuickQuotePage({ onStart, onContact, data }) {
         extras_cost: extrasCost,
         total: totalAmount,
         source: "quick_quote",
+        request_stage: "preventivo_rapido",
         is_public_request: true,
       },
     };
@@ -615,15 +620,18 @@ export default function QuickQuotePage({ onStart, onContact, data }) {
       payload.service_type = "business";
       Object.assign(payload.metadata, { pricing_mode: ON_PROJECT_PRICING_MODE, subtotal: null, urgency_surcharge: null, extras_cost: null });
     }
+    payload.client_request_id = requestKeysRef.current.keyFor(campaignRequestSignature(payload));
 
     let createdId = null;
     try {
-      const res = await submitPublicCampaign(payload);
+      const res = await withCampaignSaveTimeout(submitPublicCampaign(payload));
       if (res?.error) {
         throw new Error(res.error.message || "Errore nel salvataggio della richiesta.");
       }
+      // Solo un ID che esiste nel database: mai un ID generato nel browser.
       const savedRow = res?.data?.campaign || {};
-      createdId = savedRow.id || (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `quote-${Date.now()}`);
+      if (!savedRow.id) throw new Error("Il server non ha restituito l'ID della richiesta.");
+      createdId = savedRow.id;
       setSavedCampaignId(createdId);
 
       // Snapshot per download PDF successivo dal pulsante secondario nella schermata di successo
@@ -728,51 +736,17 @@ export default function QuickQuotePage({ onStart, onContact, data }) {
       } catch {}
     } catch (dbErr) {
       console.error("[QuickQuote] Persistence error:", dbErr);
-      setSubmitError("Non siamo riusciti a registrare il preventivo. Riprova tra qualche istante.");
+      setSubmitError(isCampaignSaveTimeout(dbErr)
+        ? dbErr.message
+        : "Non siamo riusciti a registrare il preventivo. Premi «Riprova»: se era già stato salvato non verrà duplicato.");
       setSubmitState("error");
-      return; // DB save failed -> DO NOT proceed to email or success screen
+      return; // Salvataggio fallito: nessuna schermata di successo, nessun ID
     }
 
-    // DB save succeeded: trigger Admin email and Customer confirmation email
-    const emailQuotePayload = {
-      location: mainArea,
-      quantity: effectiveQuantity,
-      service: serviceLabel,
-      format,
-      printStatus: materialStatus,
-      timing: timingLabel,
-      extras: extraIds.map((id) => ({ label: registryById[id]?.head || id, amount: registryById[id]?.price || 0 })),
-      grandTotal: totalAmount,
-      quoteId: createdId,
-    };
-
-    const customerPayload = {
-      nome: nomeTrimmed,
-      email: emailTrimmed,
-      telefono: telefonoTrimmed || undefined,
-    };
-
-    let adminOk = false;
-    let customerOk = false;
-
-    try {
-      const [adminRes, customerRes] = await Promise.all([
-        sendQuoteAdminNotification({ campaignId: createdId, customer: customerPayload, quote: emailQuotePayload }),
-        sendQuoteCustomerConfirmation({ campaignId: createdId, customer: customerPayload, quote: emailQuotePayload }),
-      ]);
-      adminOk = Boolean(adminRes?.ok);
-      customerOk = Boolean(customerRes?.ok);
-    } catch (emailErr) {
-      console.warn("[QuickQuote] Email dispatch warning:", emailErr);
-    }
-
-    if (adminOk && customerOk) {
-      setSubmitState("success");
-    } else {
-      // In caso di ritardo o fallimento email, il preventivo resta SALVATO nel DB canonico
-      console.warn("[QuickQuote] Partial email delivery:", { adminOk, customerOk });
-      setSubmitState("partial_success");
-    }
+    // Salvataggio riuscito: le email (admin + cliente) le invia il server una
+    // sola volta, partendo dalla riga salvata. Il browser non chiama piu' l'invio.
+    requestKeysRef.current.reset();
+    setSubmitState("success");
   };
 
   return (
@@ -802,7 +776,7 @@ export default function QuickQuotePage({ onStart, onContact, data }) {
           </p>
         </div>
 
-        {submitState === "success" || submitState === "partial_success" ? (
+        {submitState === "success" ? (
           <div style={{
             background: "rgba(255,255,255,.03)",
             borderRadius: 20,
@@ -823,14 +797,11 @@ export default function QuickQuotePage({ onStart, onContact, data }) {
             </div>
 
             <h2 style={{ fontFamily: F.serif, fontSize: "clamp(24px, 3.5vw, 32px)", color: C.white, margin: "0 0 10px" }}>
-              {submitState === "success" ? "Preventivo inviato con successo!" : "Preventivo registrato nei sistemi"}
+              Richiesta registrata
             </h2>
 
             <p style={{ fontFamily: F.sans, fontSize: 14.5, color: "rgba(255,255,255,.7)", lineHeight: 1.6, maxWidth: 580, margin: "0 auto 24px" }}>
-              {submitState === "success"
-                ? `Abbiamo registrato la tua richiesta e inviato un'email di riepilogo a ${clientForm.email}. Un consulente VolantiniPro analizzerà i dettagli territoriali e ti ricontatterà ${BUSINESS_RESPONSE_TIME}.`
-                : `La tua richiesta è stata registrata correttamente nel sistema. La notifica email potrebbe richiedere qualche istante per essere recapitata.`
-              }
+              {`Abbiamo registrato la tua richiesta: l'email di conferma arriva a ${clientForm.email} entro pochi minuti. Un consulente VolantiniPro ti ricontatterà ${BUSINESS_RESPONSE_TIME}.`}
             </p>
 
             {/* Badge ID Preventivo */}
@@ -1617,7 +1588,7 @@ export default function QuickQuotePage({ onStart, onContact, data }) {
                 transition: "all .15s ease",
               }}
             >
-              {submitState === "submitting" ? "Invio in corso…" : canPrice ? "Ricevi il preventivo" : "Completa i dati"}
+              {submitState === "submitting" ? "Invio in corso…" : !canPrice ? "Completa i dati" : submitState === "error" ? "Riprova" : "Ricevi il preventivo"}
             </button>
 
             <div style={{ fontFamily: F.sans, fontSize: 10, color: "rgba(255,255,255,.35)", lineHeight: 1.45, marginBottom: 16 }}>

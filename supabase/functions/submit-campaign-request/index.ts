@@ -55,10 +55,51 @@ async function computeSubmissionFingerprint(input: {
   return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+// Chiave di idempotenza generata dal browser al primo click e riusata per
+// ogni "Riprova" della stessa richiesta (P2, 2026-11-30).
+const CLIENT_REQUEST_ID_RE = /^[A-Za-z0-9-]{8,100}$/;
+
+function readClientRequestId(body: any): string | null {
+  const value = typeof body?.client_request_id === "string" ? body.client_request_id.trim() : "";
+  return CLIENT_REQUEST_ID_RE.test(value) ? value : null;
+}
+
+// Colonna client_request_id assente (SQL P2 non ancora eseguito): la
+// richiesta non deve fallire, si salva senza.
+function isMissingClientRequestIdColumn(error: any): boolean {
+  const text = `${error?.code || ""} ${error?.message || ""}`;
+  return /client_request_id/.test(text) && /(42703|PGRST204|column)/i.test(text);
+}
+
+function idempotentResponse(existing: any) {
+  return new Response(JSON.stringify({
+    success: true,
+    campaign: existing,
+    zonesCreated: (existing.campaign_zones || []).length,
+    zonesError: null,
+    idempotent: true,
+  }), {
+    status: 200,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
+
+  // Tempi (ms) di ogni fase: solo log, nessun cambio di comportamento.
+  const startedAt = Date.now();
+  const timings: Record<string, number> = {};
+  let phaseStart = startedAt;
+  const mark = (phase: string) => {
+    const now = Date.now();
+    timings[phase] = now - phaseStart;
+    phaseStart = now;
+  };
+  let loggedCampaignId: string | null = null;
+  let outcome = "error";
 
   try {
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
@@ -70,6 +111,7 @@ serve(async (req) => {
 
     const supabase = createClient(supabaseUrl, supabaseKey);
     const body = await req.json();
+    mark("parse_ms");
 
     // Validazione base
     if (!body.client_email || !body.client_name) {
@@ -94,6 +136,8 @@ serve(async (req) => {
     const companyName = body.company_name ? String(body.company_name).substring(0, 100) : null;
     const clientEmail = String(body.client_email).trim().toLowerCase();
     const authenticatedOwnerId = await resolveAuthenticatedOwnerId(req, supabase, clientEmail);
+    mark("auth_ms");
+    const clientRequestId = readClientRequestId(body);
 
     // Numeric bounding
     const quantity = body.total_flyers ?? body.flyer_quantity ?? 0;
@@ -178,6 +222,23 @@ serve(async (req) => {
     // (doppio click, timeout di rete) — restituiamo la campagna gia' creata
     // invece di duplicarla. Una richiesta realmente diversa (altri comuni o
     // altre quantita') produce un fingerprint diverso e resta una nuova riga.
+    // Prima la chiave del browser: un "Riprova" dopo timeout restituisce la
+    // richiesta gia' salvata, mai una seconda riga (e quindi mai una seconda email).
+    if (clientRequestId) {
+      const { data: existingByRequestId } = await supabase
+        .from("campaigns")
+        .select("*, campaign_zones(*)")
+        .eq("client_request_id", clientRequestId)
+        .limit(1)
+        .maybeSingle();
+      mark("request_id_lookup_ms");
+      if (existingByRequestId) {
+        loggedCampaignId = existingByRequestId.id;
+        outcome = "idempotent_request_id";
+        return idempotentResponse(existingByRequestId);
+      }
+    }
+
     const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000).toISOString();
     const { data: existingByFingerprint } = await supabase
       .from("campaigns")
@@ -188,18 +249,12 @@ serve(async (req) => {
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
+    mark("fingerprint_lookup_ms");
 
     if (existingByFingerprint) {
-      return new Response(JSON.stringify({
-        success: true,
-        campaign: existingByFingerprint,
-        zonesCreated: (existingByFingerprint.campaign_zones || []).length,
-        zonesError: null,
-        idempotent: true,
-      }), {
-        status: 200,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+      loggedCampaignId = existingByFingerprint.id;
+      outcome = "idempotent_fingerprint";
+      return idempotentResponse(existingByFingerprint);
     }
 
     const metadata = {
@@ -209,34 +264,60 @@ serve(async (req) => {
       company_name: companyName,
       is_public_request: true,
       submission_fingerprint: fingerprint,
+      ...(clientRequestId ? { client_request_id: clientRequestId } : {}),
     };
 
     // Inseriamo in campaigns con status pending_review
-    const { data: campaign, error } = await supabase
+    const campaignRow: Record<string, unknown> = {
+      user_id: authenticatedOwnerId,
+      title: body.title || `Campagna Preventivo (${clientName})`,
+      service_type: serviceType,
+      status: "pending_review",
+      source: "quote_requests",
+      city: cityName,
+      zone_name: cityName,
+      quantity: quantity,
+      total_amount: totalAmount,
+      start_date: body.start_date || body.startDate || null,
+      end_date: body.end_date || body.endDate || null,
+      client_name: clientName,
+      client_phone: clientPhone,
+      client_email: clientEmail,
+      metadata,
+      ...(clientRequestId ? { client_request_id: clientRequestId } : {}),
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    let { data: campaign, error } = await supabase
       .from("campaigns")
-      .insert([
-        {
-          user_id: authenticatedOwnerId,
-          title: body.title || `Campagna Preventivo (${clientName})`,
-          service_type: serviceType,
-          status: "pending_review",
-          source: "quote_requests",
-          city: cityName,
-          zone_name: cityName,
-          quantity: quantity,
-          total_amount: totalAmount,
-          start_date: body.start_date || body.startDate || null,
-          end_date: body.end_date || body.endDate || null,
-          client_name: clientName,
-          client_phone: clientPhone,
-          client_email: clientEmail,
-          metadata,
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        },
-      ])
+      .insert([campaignRow])
       .select()
       .single();
+
+    if (error && clientRequestId && error.code === "23505") {
+      // Due tentativi concorrenti con la stessa chiave: vince il primo.
+      const { data: raced } = await supabase
+        .from("campaigns")
+        .select("*, campaign_zones(*)")
+        .eq("client_request_id", clientRequestId)
+        .limit(1)
+        .maybeSingle();
+      if (raced) {
+        mark("insert_campaign_ms");
+        loggedCampaignId = raced.id;
+        outcome = "idempotent_request_id_race";
+        return idempotentResponse(raced);
+      }
+    }
+    if (error && clientRequestId && isMissingClientRequestIdColumn(error)) {
+      delete campaignRow.client_request_id;
+      ({ data: campaign, error } = await supabase
+        .from("campaigns")
+        .insert([campaignRow])
+        .select()
+        .single());
+    }
+    mark("insert_campaign_ms");
 
     if (error) {
       console.error("Errore inserimento in campaigns:", error);
@@ -269,7 +350,10 @@ serve(async (req) => {
         });
       }
     }
+    mark("insert_zones_ms");
 
+    loggedCampaignId = campaign.id;
+    outcome = "created";
     return new Response(JSON.stringify({ success: true, campaign, zonesCreated: validatedZones.length, zonesError: null }), {
       status: 200,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -280,5 +364,18 @@ serve(async (req) => {
       status: 500,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
+  } finally {
+    try {
+      console.log(JSON.stringify({
+        fn: "submit-campaign-request",
+        event: "timing",
+        outcome,
+        campaign_id: loggedCampaignId,
+        total_ms: Date.now() - startedAt,
+        ...timings,
+      }));
+    } catch {
+      // il log non deve mai cambiare la risposta
+    }
   }
 });

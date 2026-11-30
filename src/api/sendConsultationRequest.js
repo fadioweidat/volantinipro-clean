@@ -45,8 +45,16 @@ function buildConsultationPayload(spec = {}) {
     payload.customDate = s(spec.customDate, 30);
   }
 
+  // Chiave di idempotenza (P2): "Riprova" non crea una seconda richiesta.
+  const requestId = String(spec.clientRequestId ?? "").trim();
+  if (/^[A-Za-z0-9-]{8,100}$/.test(requestId)) {
+    payload.client_request_id = requestId;
+  }
+
   return payload;
 }
+
+export const CONSULTATION_TIMEOUT_MS = 20000;
 
 /**
  * Invia la richiesta consulenza all'Edge Function.
@@ -60,6 +68,11 @@ export async function sendConsultationRequest(spec = {}) {
   const endpoint = `${url.replace(/\/+$/, "")}/functions/v1/send-consultation-request`;
   const payload = buildConsultationPayload(spec);
 
+  // Timeout client 20 s: la richiesta potrebbe essere comunque arrivata, il
+  // "Riprova" con la stessa chiave non la duplica.
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), CONSULTATION_TIMEOUT_MS) : null;
+
   try {
     const res = await fetch(endpoint, {
       method: "POST",
@@ -69,6 +82,7 @@ export async function sendConsultationRequest(spec = {}) {
         "Content-Type": "application/json",
       },
       body: JSON.stringify(payload),
+      ...(controller ? { signal: controller.signal } : {}),
     });
 
     let data = null;
@@ -78,7 +92,7 @@ export async function sendConsultationRequest(spec = {}) {
       data = null;
     }
 
-    if (res.ok && data?.ok) {
+    if (res.ok && data?.ok && data.id) {
       return {
         ok: true,
         id: data.id,
@@ -91,8 +105,11 @@ export async function sendConsultationRequest(spec = {}) {
       ok: false,
       code: data?.code || `HTTP_${res.status}`,
     };
-  } catch {
+  } catch (err) {
+    if (err?.name === "AbortError") return { ok: false, code: "TIMEOUT" };
     return { ok: false, code: "NETWORK_ERROR" };
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 

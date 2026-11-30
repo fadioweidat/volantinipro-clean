@@ -5,7 +5,7 @@ import { NavButton } from "../../../../components/NavButton.jsx";
 import { C, F } from "../../../../lib/constants.js";
 import { Step4SendQuoteEmail } from "./Step4SendQuoteEmail.jsx";
 
-export function Step4CampaignActionsPanel({ quoteStatus = null, sent, savedCampaign, onHome, onNav, returnFromLogin, setReturnFromLogin, showLoginRequired, handleLoginRequiredNavigation, campaignSaveError, isQuick, handleDownloadPdf, pdfBusy, col, quotePdfData, canConfirm, savingCampaign, handleConfirmCampaign, confirmSyncStatus, saveSlowNotice = null, clientForm, setClientForm, confirmProblem, pdfError, onBack, data, handleOpenSavedCampaign }) {
+export function Step4CampaignActionsPanel({ quoteStatus = null, sent, savedCampaign, onHome, onNav, returnFromLogin, setReturnFromLogin, showLoginRequired, handleLoginRequiredNavigation, campaignSaveError, isQuick, handleDownloadPdf, pdfBusy, col, quotePdfData, canConfirm, savingCampaign, handleConfirmCampaign, confirmSyncStatus, saveSlowNotice = null, clientForm, setClientForm, confirmProblem, pdfError, onBack, data, handleOpenSavedCampaign, onSendQuoteRequest }) {
   return (
     <>
       {/* Dashboard ed esecuzione / Modificabile badge */}
@@ -294,7 +294,7 @@ export function Step4CampaignActionsPanel({ quoteStatus = null, sent, savedCampa
                     <Step1Icon name="user" size={15} color="#38BDF8" /> Consulenza
                   </button>
                 </div>
-                <Step4SendQuoteEmail quotePdfData={quotePdfData} clientForm={clientForm} setClientForm={setClientForm} handleDownloadPdf={handleDownloadPdf} pdfBusy={pdfBusy} col={col} compact={false} />
+                <Step4SendQuoteEmail onSendQuoteRequest={onSendQuoteRequest} clientForm={clientForm} setClientForm={setClientForm} handleDownloadPdf={handleDownloadPdf} pdfBusy={pdfBusy} col={col} compact={false} />
               </div> : <button className="btn s4-btn-green" data-testid="step4-confirm-campaign" disabled={!canConfirm || savingCampaign || sent} onClick={handleConfirmCampaign} style={{
             width: "100%",
             padding: "16px",
@@ -338,7 +338,7 @@ export function Step4CampaignActionsPanel({ quoteStatus = null, sent, savedCampa
           }}>
                 <b style={{
               color: C.green
-            }}>{quoteStatus?.actionHint || "Preventivo confermato"}.</b> Riceverai una email entro 1h con i dettagli operativi.
+            }}>{quoteStatus?.actionHint || "Preventivo confermato"}.</b> Ti abbiamo inviato subito un’email di conferma: ti contattiamo entro 24 ore lavorative per confermare date e modalità di pagamento.
                 {confirmSyncStatus && <><br /><span style={{
                 color: "rgba(255,255,255,.4)"
               }}>{confirmSyncStatus}</span></>}
@@ -388,7 +388,7 @@ export function Step4CampaignActionsPanel({ quoteStatus = null, sent, savedCampa
             }}>
                   {pdfBusy ? "Generazione PDF…" : <><Step1Icon name="printer" size={15} color={col} /> Scarica preventivo PDF</>}
                 </button>
-                <Step4SendQuoteEmail quotePdfData={quotePdfData} clientForm={clientForm} setClientForm={setClientForm} handleDownloadPdf={handleDownloadPdf} pdfBusy={pdfBusy} col={col} compact={true} />
+                <Step4SendQuoteEmail onSendQuoteRequest={onSendQuoteRequest} clientForm={clientForm} setClientForm={setClientForm} handleDownloadPdf={handleDownloadPdf} pdfBusy={pdfBusy} col={col} compact={true} />
                 {pdfError && <div style={{
               fontFamily: F.sans,
               fontSize: 10,

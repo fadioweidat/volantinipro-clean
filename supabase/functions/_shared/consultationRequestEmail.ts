@@ -1,6 +1,9 @@
 // Template email "Nuova richiesta consulenza" (server-side, Edge Functions Deno).
 // Riceve un payload già sanitizzato dall'endpoint send-consultation-request.
 
+// Telefono ed email pubblici gia' usati nelle email preventivo.
+import { SUPPORT_EMAIL, SUPPORT_WHATSAPP_DISPLAY } from "./quoteEmail.ts";
+
 export const CONSULTATION_REQUEST_SUBJECT = "Nuova richiesta consulenza VolantiniPro";
 export const MESSAGE_MAX_LEN = 3000;
 
@@ -155,4 +158,48 @@ export function buildConsultationRequestEmail(spec: ConsultationRequestSpec): {
   ].join("\n");
 
   return { subject: CONSULTATION_REQUEST_SUBJECT, html, text };
+}
+
+export const CONSULTATION_CUSTOMER_SUBJECT = "VolantiniPro — Richiesta di consulenza ricevuta";
+
+/**
+ * Conferma al cliente (solo se ha lasciato un'email valida). Riepiloga
+ * soltanto cio' che ha scritto lui: nessun prezzo, nessun dato di pagamento.
+ */
+export function buildConsultationCustomerEmail(spec: ConsultationRequestSpec, requestId: string): {
+  subject: string;
+  html: string;
+  text: string;
+} {
+  const rows: Array<[string, string]> = [
+    ["ID richiesta", requestId],
+    ["Comune / zona", spec.comune],
+    ["Servizio", SERVIZIO_LABEL[spec.servizio] || spec.servizio],
+    ["Quantità", `${fmtQty(spec.quantita)} volantini`],
+    ["Quando", fmtTiming(spec.timing, spec.customDate)],
+  ];
+  const html = `
+<div style="font-family:sans-serif;max-width:560px;margin:0 auto;color:#1e293b">
+  <h2 style="color:#0B192C">Ciao ${esc(spec.nome || "Cliente")},</h2>
+  <p style="color:#475569">abbiamo ricevuto la tua richiesta di parlare con un consulente VolantiniPro.</p>
+  <table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;margin:16px 0">
+    ${rows.map(([k, v]) => `<tr><td style="color:#64748b;padding:6px 12px 6px 0;white-space:nowrap">${esc(k)}</td><td style="padding:6px 0"><strong>${esc(v)}</strong></td></tr>`).join("\n    ")}
+  </table>
+  <p><strong>Ti contattiamo entro 24 ore lavorative.</strong></p>
+  <p style="color:#475569">Per qualsiasi domanda: telefono ${esc(SUPPORT_WHATSAPP_DISPLAY)} · <a href="mailto:${esc(SUPPORT_EMAIL)}">${esc(SUPPORT_EMAIL)}</a></p>
+  <p style="font-size:13px;color:#64748b"><strong>VolantiniPro</strong></p>
+</div>`.trim();
+  const text = [
+    `Ciao ${spec.nome || "Cliente"},`,
+    "",
+    "abbiamo ricevuto la tua richiesta di parlare con un consulente VolantiniPro.",
+    "",
+    ...rows.map(([k, v]) => `${k}: ${v}`),
+    "",
+    "Ti contattiamo entro 24 ore lavorative.",
+    `Telefono: ${SUPPORT_WHATSAPP_DISPLAY} · Email: ${SUPPORT_EMAIL}`,
+    "",
+    "VolantiniPro",
+  ].join("\n");
+  return { subject: CONSULTATION_CUSTOMER_SUBJECT, html, text };
 }

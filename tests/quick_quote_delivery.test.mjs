@@ -185,11 +185,12 @@ test("QuickQuotePage: schermata di successo espone ID, recap e [Scarica PDF prev
 // ---------------------------------------------------------------------------
 // 9. Resilienza ed isolamento fallimenti email
 // ---------------------------------------------------------------------------
-test("QuickQuotePage: se le email falliscono, la persistenza DB non viene annullata", () => {
-  assert.ok(
-    quickQuotePageSrc.includes('setSubmitState("partial_success")'),
-    "In caso di fallimento email, imposta partial_success e non rollback DB"
-  );
+test("QuickQuotePage (P2): nessun invio email dal browser, successo solo con un ID reale del database", () => {
+  assert.ok(!quickQuotePageSrc.includes("sendQuoteAdminNotification"), "le email le invia il server");
+  assert.ok(!quickQuotePageSrc.includes("sendQuoteCustomerConfirmation"), "le email le invia il server");
+  assert.ok(!quickQuotePageSrc.includes("crypto.randomUUID"), "mai un ID generato nel browser");
+  assert.ok(quickQuotePageSrc.includes("if (!savedRow.id) throw new Error"), "senza ID dal server è un errore");
+  assert.ok(quickQuotePageSrc.includes("payload.client_request_id = requestKeysRef.current.keyFor("), "chiave di idempotenza per Riprova");
 });
 
 // ---------------------------------------------------------------------------
