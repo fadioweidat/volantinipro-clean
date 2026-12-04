@@ -36,7 +36,7 @@ function SocialIcon({ type }) {
   );
 }
 
-const publicHrefs = {how:'/#come-funziona', prezzi:'/#prezzi', step1:'/configuratore', 'smart-pairing':'/#smart-pairing', 'milano-landing':'/distribuzione-volantini-milano', consultant:'/consulente', 'lavora-con-noi':'/lavora-con-noi', 'login?context=supplier':'/login?context=supplier', privacy:'/privacy', terms:'/termini', cookie:'/cookie-policy', prices: PRICES_PATH, ...Object.fromEntries(SERVED_CITIES.map((c) => [c.pageKey, c.href]))};
+const publicHrefs = {'chi-siamo':'/#chi-siamo',how:'/#come-funziona', prezzi:'/#prezzi', step1:'/configuratore', 'smart-pairing':'/#smart-pairing', 'milano-landing':'/distribuzione-volantini-milano', consultant:'/consulente', 'lavora-con-noi':'/lavora-con-noi', 'login?context=supplier':'/login?context=supplier', privacy:'/privacy', terms:'/termini', cookie:'/cookie-policy', prices: PRICES_PATH, ...Object.fromEntries(SERVED_CITIES.map((c) => [c.pageKey, c.href]))};
 const columns = [
   {
     title: "Prodotto",
@@ -52,7 +52,7 @@ const columns = [
   {
     title: "Azienda",
     links: [
-      ["Chi siamo", "how"],
+      ["Chi siamo", "chi-siamo"],
       ["Lavora con noi", "lavora-con-noi"],
       ["Area fornitori", "login?context=supplier"],
       ["Contatti", "consultant"],
@@ -129,7 +129,7 @@ export default function Footer({ onNav, onHowItWorks }) {
                       {label}
                     </span>
                   ) : (
-                    <PublicNavLink key={label} href={publicHrefs[target] || "/#contatti"} onClick={() => go(target)} style={footerLinkStyle}>
+                    <PublicNavLink key={label} href={publicHrefs[target] || "/#contatti"} onClick={target === "chi-siamo" ? undefined : () => go(target)} style={footerLinkStyle}>
                       {label}
                     </PublicNavLink>
                   )
