@@ -47,9 +47,9 @@ export default function WhyDifferentSection() {
   return <section id="chi-siamo" className="vpd-section" data-reduced-motion={reduceMotion || undefined} aria-labelledby="why-different-title">
     <div className="vpd-container">
       <header className="vpd-header">
-        <div className="vpd-eyebrow">La differenza</div>
+        <div className="vpd-eyebrow">Chi siamo · Esperienza sul campo dal 2002</div>
         <h2 id="why-different-title">Perché VolantiniPro è diverso</h2>
-        <p className="vpd-subtitle">Analizziamo il territorio, valutiamo la convenienza, pianifichiamo la distribuzione e monitoriamo il lavoro.<br className="vpd-desktop-break" /> Con l’Assistente AI VolantiniPro, clienti e operatori possono comprendere e gestire ogni fase in linguaggio naturale.</p>
+        <p className="vpd-subtitle">VolantiniPro nasce dall’esperienza professionale nella distribuzione di volantini maturata dal 2002 a Milano e nell’hinterland. Uniamo il lavoro sul territorio alla tecnologia: analizziamo le zone, pianifichiamo la distribuzione e offriamo strumenti per documentare il lavoro svolto.</p><p className="vpd-subtitle">Con l’Assistente AI VolantiniPro, clienti e operatori possono comprendere e gestire ogni fase in linguaggio naturale.</p>
         <div className="vpd-signature" aria-hidden="true"><span>Dati + tecnologia<br />Persone = risultati</span><i /><em>Più valore<br />al tuo territorio.</em></div>
       </header>
       <div className="vpd-grid">{CARDS.map(card => <DifferenceCard key={card.id} card={card} />)}</div>
