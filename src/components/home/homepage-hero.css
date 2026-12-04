@@ -312,3 +312,19 @@
 /* Snapshot date: second line of the map scenario chip. */
 .vph-map-context-text { display:flex; flex-direction:column; gap:2px; }
 .vph-map-context-date { font-size:.92em; color:#b8c8dc; }
+
+/* Static SEO snapshot: no JavaScript is needed to fit the mobile header or
+   follow its essential navigation. The client replaces this native menu. */
+#root[data-seo-snapshot="home"] .vp-home-snapshot-menu { font: 700 14px/1.4 'DM Sans',system-ui,sans-serif; color:#f8fafc; position:relative; flex:0 0 auto; }
+#root[data-seo-snapshot="home"] .vp-home-snapshot-menu summary { cursor:pointer; padding:10px 12px; min-height:44px; box-sizing:border-box; border:1px solid #e8571a; border-radius:10px; }
+#root[data-seo-snapshot="home"] .vp-home-snapshot-links { position:absolute; top:100%; right:0; width:min(270px,calc(100vw - 48px)); display:grid; background:#0b1829; border:1px solid #53627a; border-radius:10px; padding:8px; box-sizing:border-box; }
+#root[data-seo-snapshot="home"] .vp-home-snapshot-links a { color:#f8fafc; padding:10px; text-decoration:none; overflow-wrap:anywhere; }
+@media (max-width:1279px) {
+  #root[data-seo-snapshot="home"] .vp-home-hero-desktop-links { display:none !important; }
+  #root[data-seo-snapshot="home"] .vp-home-hero-nav-actions:has(+ .vp-home-snapshot-menu) { display:none !important; }
+  #root[data-seo-snapshot="home"] .vp-home-snapshot-menu { display:block !important; }
+}
+@media (max-width:600px) {
+  #root[data-seo-snapshot="home"] .vph-inner, #root[data-seo-snapshot="home"] .vp-home-hero-nav { min-width:0; max-width:100%; }
+  .home-shell-dark .vp-home-hero-nav { gap:8px !important; }
+}

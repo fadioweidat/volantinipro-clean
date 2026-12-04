@@ -28,7 +28,7 @@ const F = {
 };
 
 function useCompact(bp = 900) {
-  const [compact, setCompact] = useState(false);
+  const [compact, setCompact] = useState(() => typeof window !== "undefined" && window.innerWidth < bp);
 
   useEffect(() => {
     const onResize = () => setCompact(window.innerWidth < bp);
@@ -267,7 +267,7 @@ export function VolantiniProHeroMap({onConfigure,onQuote,onLogin,onAdmin,onHowIt
         </button>
 
         {!compact && (
-          <div style={{ display: "flex", gap: 12, alignItems: "center", position: "relative" }}>
+          <div className="vp-home-hero-desktop-links" style={{ display: "flex", gap: 12, alignItems: "center", position: "relative" }}>
             <PublicServicesMenu />
             <button onClick={() => scrollToSection("come-funziona")} style={navButtonStyle}>Come funziona</button>
             <button onClick={() => scrollToSection("prezzi")} style={navButtonStyle}>Prezzi</button>
@@ -384,6 +384,20 @@ export function VolantiniProHeroMap({onConfigure,onQuote,onLogin,onAdmin,onHowIt
             </button>
           )}
         </div>
+        {typeof window === "undefined" && <details className="vp-home-snapshot-menu" style={{ display: "none" }}>
+          <summary>Menu</summary>
+          <div className="vp-home-snapshot-links">
+            <a href="/preventivo">Configura la tua campagna</a>
+            <a href="/login">Area Cliente</a>
+            <a href="/servizi/door-to-door">Door to Door</a>
+            <a href="/servizi/hand-to-hand">Hand to Hand</a>
+            <a href="/servizi/business">Business</a>
+            <a href="/#come-funziona">Come funziona</a>
+            <a href="/#prezzi">Prezzi</a>
+            <a href="/#contatti">Contatti</a>
+            <a href="/lavora-con-noi">Lavora con noi</a>
+          </div>
+        </details>}
       </nav>
 
       {compact && menuOpen && (

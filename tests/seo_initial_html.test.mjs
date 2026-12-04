@@ -125,3 +125,13 @@ test('homepage declares one stable 192x192 PNG favicon in prerendered HTML', () 
   assert.match(iconLinks[0], /href="\/favicon\.png"/);
   assert.doesNotMatch(html, /rel="alternate icon"/);
 });
+
+test('mobile homepage snapshot has critical hero CSS and native usable navigation before JS', () => {
+  const html = read('dist/index.html');
+  assert.match(html, /<style data-vp-home-critical>[\s\S]*?\.vph-copy h1[\s\S]*?<\/style>/);
+  assert.match(html, /@media \(max-width:1279px\)[\s\S]*?\.vp-home-hero-desktop-links/);
+  const menu = html.match(/<details class="vp-home-snapshot-menu"[\s\S]*?<\/details>/)?.[0];
+  assert.ok(menu, 'snapshot menu');
+  for (const href of ['/preventivo','/login','/#prezzi','/#contatti']) assert.ok(menu.includes('href="'+href+'"'));
+  assert.doesNotMatch(read('dist/app-shell.html'), /data-vp-home-critical/);
+});

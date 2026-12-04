@@ -1721,12 +1721,25 @@ export function Step4({
     }
     onNav?.("step2");
   }} onHome={() => onNav?.("home")} />;
-  return <div style={{
+  return <div className="vp-step4-shell" style={{
     maxWidth: 1200,
+    width: "100%",
+    minWidth: 0,
+    boxSizing: "border-box",
     margin: "0 auto",
-    padding: "28px 24px 140px"
+    padding: isMobile ? "24px 12px 140px" : "28px 24px 140px"
   }}>
       <style>{`
+        .vp-step4-columns > * { min-width:0; max-width:100%; }
+        @media (max-width:760px) {
+          .vp-step4-columns > * > * { min-width:0; max-width:100%; box-sizing:border-box; }
+          .vp-step4-columns [data-testid="step4-multizone-summary"] { min-width:0; overflow-wrap:anywhere; }
+          .vp-step4-columns .vp-step4-price-panel { min-width:0; max-width:100%; overflow-wrap:anywhere; }
+          .vp-step4-price-panel .vp-step4-price-row { display:grid !important; grid-template-columns:minmax(0,1fr) minmax(0,auto); gap:8px; align-items:baseline; }
+          .vp-step4-price-panel .vp-step4-price-row > * { min-width:0; }
+          .vp-step4-price-panel .vp-step4-price-row > :last-child { text-align:right; overflow-wrap:anywhere; }
+          .vp-step4-price-panel .vp-step4-investment-total { font-size:clamp(22px,6.8vw,30px) !important; letter-spacing:-.5px !important; }
+        }
         .s4-kpi-card:hover { background: rgba(255,255,255,.07) !important; border-color: rgba(255,255,255,.15) !important; }
         .s4-svc-card { transition: transform .18s ease, box-shadow .18s ease; }
         .s4-svc-card:hover { transform: translateY(-2px); box-shadow: 0 8px 28px rgba(0,0,0,.4); }
@@ -2218,9 +2231,10 @@ export function Step4({
           </div>}
       </div>
 
-      <div style={{
+      <div className="vp-step4-columns" style={{
       display: "grid",
-      gridTemplateColumns: isMobile ? "1fr" : "1fr 290px",
+      gridTemplateColumns: isMobile ? "minmax(0,1fr)" : "minmax(0,1fr) 290px",
+      minWidth: 0,
       gap: 16,
       paddingBottom: isMobile ? 96 : 0
     }}>

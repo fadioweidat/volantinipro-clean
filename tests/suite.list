@@ -265,3 +265,4 @@ tests/audit_urgent_quick_quote_20261204.test.mjs
 tests/step2_civic_fallback_20261204.test.mjs
 tests/step2_multi_pv_audit_20261204.test.mjs
 tests/multi_pv_pdf_completeness_20261204.test.mjs
+tests/mobile_layout_audit_20261204.test.mjs

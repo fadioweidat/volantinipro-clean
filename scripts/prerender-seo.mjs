@@ -10,6 +10,7 @@ const out = path.resolve(root, 'dist');
 const scratch = path.resolve(root, '.seo-render');
 const template = await fs.readFile(path.join(out, 'index.html'), 'utf8');
 const css = (await fs.readdir(path.join(out, 'assets'))).filter(name => /^(HomePage|homepage-hero|AppRouter)-.*\.css$/.test(name));
+const homeCriticalCss = await fs.readFile(path.join(root, 'src/components/home/homepage-hero.css'), 'utf8');
 const escape = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
 
 function documentFor(metadata, body) {
@@ -19,7 +20,7 @@ function documentFor(metadata, body) {
     .replace(/<meta name="robots"[^>]*>/g, '')
     .replace(/<meta property="og:(title|description|url)"[^>]*>/g, (_, field) => `<meta property="og:${field}" content="${escape(field === 'url' ? metadata.canonical || '' : metadata[field])}">`)
     .replace(/<meta name="twitter:(title|description)"[^>]*>/g, (_, field) => `<meta name="twitter:${field}" content="${escape(metadata[field])}">`)
-    .replace('</head>', `${body ? css.map(file => `<link rel="stylesheet" href="/assets/${file}">`).join('') : ''}<meta name="robots" content="${metadata.robots}"></head>`);
+    .replace('</head>', `${body ? css.map(file => `<link rel="stylesheet" href="/assets/${file}">`).join('') : ''}${body && metadata.page === 'home' ? `<style data-vp-home-critical>${homeCriticalCss}</style>` : ''}<meta name="robots" content="${metadata.robots}"></head>`);
   // Replace only the static bootstrap root, leaving its retry mechanism and client entry intact.
   if (body) html = html.replace(/<div id="root">[\s\S]*?<\/div>\s*<\/div>/, `<div id="root" data-seo-snapshot="${metadata.page}">${body}</div>`);
   return html;
