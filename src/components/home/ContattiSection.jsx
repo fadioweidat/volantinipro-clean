@@ -103,6 +103,7 @@ export default function ContattiSection() {
         </p>
 
         <div
+          className="vp-home-contact-actions"
           style={{
             display: "flex",
             flexDirection: isMobile ? "column" : "row",

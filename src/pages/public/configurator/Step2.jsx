@@ -9,8 +9,8 @@ import { familiesShare, familiesShareOfTotal, familiesWeightedCoverage } from ".
 import { buildQuoteAssistantStep2Context } from "../../../ai/context/buildQuoteAssistantContext.js";
 import { ACTIVITY_TARGET_LABELS } from "../../../lib/step2/activityTargets.js";
 import { reverseGeocodeComune } from "../../../lib/step2/reverseComune.js";
-import { ADDRESS_INTENT_RE, detectSearchIntent, extractOfficialNilCode, getMunicipalityDedupKey, getVerifiedBusinessMetrics, getZoneVerdict, isAddressLikePlaceType, isGeocoderResultInMilanoComune, isNilLikePlaceType, logAddressVsMunicipalityDebug, looksLikeAddressResult, matchesRequestedCivic, normalizeCoverageDecision, normalizeMunicipalityName, normalizeTerritoryName } from "../../../lib/step2/addressIntent.js";
-import { apiToZones, canonicalZoneId, capToZone, getZoneCoords, haversineKm, pickRealComuneGeometry } from "../../../lib/step2/zoneGeoHelpers.js";
+import { ADDRESS_INTENT_RE, detectSearchIntent, extractOfficialNilCode, getMunicipalityDedupKey, getVerifiedBusinessMetrics, getZoneVerdict, isAddressLikePlaceType, isGeocoderResultInMilanoComune, isNilLikePlaceType, logAddressVsMunicipalityDebug, looksLikeAddressResult, matchesRequestedCivic, normalizeCoverageDecision, normalizeMunicipalityName, normalizeTerritoryName, requestedCivicNumber, buildExplicitNominatimParams, hasExplicitCivicComponents } from "../../../lib/step2/addressIntent.js";
+import { apiToZones, canonicalZoneId, capToZone, getZoneCoords, haversineKm, pickRealComuneGeometry, resolveMultiComuneAnalysisRadius } from "../../../lib/step2/zoneGeoHelpers.js";
 import { resolveZoneAutoSelection } from "../../../lib/step2/zoneSelection.js";
 import { rankNilSearchResults } from "../../../lib/step2/milanoNilView.js";
 import { MilanoNilSearch } from "./step2/MilanoNilSearch.jsx";
@@ -31,6 +31,7 @@ import { buildStep2ViewModel, getCoverageStatus } from "../../../lib/step2/build
 import { canContinueHandToHand } from "../../../lib/step2/operationalContinueGate.js";
 import { BUSINESS_DELIVERY_METHODS, BUSINESS_RECIPIENTS, businessCategoryLabel, businessOptionLabel, calculateBusinessMaterials, calculateBusinessOperationalPlan, getBusinessCopiesForPoi, resolveVerifiedCompetitorCount } from "../../../lib/business/business-config.js";
 import { CAP_LOMBARDIA } from "../../../lib/step2/capLombardia.js";
+import { municipalityDensityLombardia } from "../../../lib/step2/municipalityDensityLombardia.generated.js";
 import { checkMilanoTerritory } from "../../../lib/step2/milanoTerritoryHelper.js";
 import { computeDoorToDoorCoverage, getZoneFullCoverageFlyers } from "../../../lib/doorToDoorCoverage.js";
 import { confirmedSourcesOrFallback, defaultLayerState, normalizeDataSourceLabel, sourceIsConfirmed } from "../../../lib/dataSources.js";
@@ -51,6 +52,7 @@ import { printTerritorialReportPdf } from "../../../lib/pdf/printTerritorialRepo
 import { PROMOTER_COUNT_OPTIONS, PROMOTER_SHIFT_DURATION_OPTIONS, PROMOTER_TIME_SLOT_OPTIONS } from "../../../lib/step1/step1OptionLists.js";
 import { QUOTE_PRICES } from "../../../lib/appConstants.js";
 import { S2_RADII } from "../../../lib/step2/s2Constants.js";
+import { buildMultiPvTerritoryPlan } from "../../../lib/step2/multiPvTerritoryPlan.js";
 import { Step1Icon } from "../../../components/Step1Icon.jsx";
 import { Step2Map } from "../../../components/Step2Map.jsx";
 import { Step2MapErrorBoundary } from "../../../components/Step2MapErrorBoundary.jsx";
@@ -291,6 +293,7 @@ export function Step2({
   const [coverageStrategy, setCoverageStrategy] = useState(data.coverageStrategy || null);
   // PV attivo "adesso": le operazioni asincrone (await) confrontano il PV di
   // partenza con questo prima di scrivere, per non toccare un altro PV.
+  const milanoSelectionRevisionRef = useRef(0);
   const activeZoneIdRef = useRef(data.activeZoneId);
   activeZoneIdRef.current = data.activeZoneId;
   const [geocodeSuggestions, setGeocodeSuggestions] = useState([]);
@@ -298,6 +301,7 @@ export function Step2({
   const nominatimLastSubmitRef = useRef(0);
   const nominatimRequestRunningRef = useRef(false);
   const currentGeocodeSearchRef = useRef("");
+  const explicitGeocodeRevisionRef = useRef(0);
   const currentGeocodeZoneRef = useRef(data.activeZoneId || null);
   const [manualPinMode, setManualPinMode] = useState(false);
   const [allocationMode, setAllocationMode] = useState(data.allocationMode || "auto");
@@ -326,21 +330,27 @@ export function Step2({
     }
     nominatimLastSubmitRef.current = Date.now();
     nominatimRequestRunningRef.current = true;
+    // Invalidate any already scheduled autocomplete for this search.
+    ++explicitGeocodeRevisionRef.current;
     setAddressSearchError('Ricerca puntuale in corso…');
     try {
-      const response = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(submitted)}&countrycodes=it&accept-language=it&format=json&addressdetails=1&limit=5`);
+      const params = buildExplicitNominatimParams(submitted);
+      const response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`);
       if (!response.ok) throw new Error(`Nominatim ${response.status}`);
       const rows = await response.json();
       const intent = detectSearchIntent(submitted);
       const results = rows.map(f => {
         const type = f.addresstype || f.type || f.class || null;
+        if (intent.intent === 'address' && hasExplicitCivicComponents(f)) {
+          return { ...normalizeNominatimGeocodeResult(f, { addressLike: true }), placeType: 'address', source: 'nominatim' };
+        }
         return (intent.intent === 'address' && isAddressLikePlaceType(type))
           ? normalizeNominatimGeocodeResult(f, { addressLike: true })
           : normalizeLocationResult(f, 'nominatim');
       }).filter(Boolean);
       if (currentGeocodeSearchRef.current.trim() !== submitted || currentGeocodeZoneRef.current !== submittedZoneId) return;
       setGeocodeSuggestions(rankLocationResults(results, submitted));
-      setAddressSearchError(results.some(result => matchesRequestedCivic(submitted, result))
+      setAddressSearchError(results.some(result => matchesRequestedCivic(submitted, result) && (intent.parentComune !== 'Milano' || isGeocoderResultInMilanoComune(result)))
         ? ''
         : 'Nessun civico esatto verificato. Un quartiere o una via senza numero non sono un indirizzo preciso.');
       setDropOpen(true);
@@ -1419,6 +1429,7 @@ export function Step2({
   const handleDeleteZone = (zoneId, e) => {
     if (e) e.stopPropagation();
     if (data.campaignZones.length <= 1) return;
+    ++milanoSelectionRevisionRef.current;
     setData(prev => deleteAndActivatePointOfSale(prev, zoneId, { resolveCity: resolveCampaignZoneCity }) || prev);
   };
   const handleMoveZone = (idx, direction, e) => {
@@ -1438,6 +1449,7 @@ export function Step2({
     });
   };
   const handleAddZone = () => {
+    ++milanoSelectionRevisionRef.current;
     const newId = "zone_" + Date.now();
     const nextSvc = svcType || data.type || "d2d";
     const startQty = resolveNewZoneStartingQuantity(data);
@@ -1569,7 +1581,17 @@ export function Step2({
   const selectedMunicipalityCodes = useMemo(() => {
     if (computedSelectionScope !== "multi" && computedSelectionScope !== "municipality") return null;
     const sourceList = Array.isArray(selectedComuni) && selectedComuni.length > 0 ? selectedComuni : city ? [city] : [];
-    const codes = sourceList.map(item => item.municipality_code || item.istat_code || item.comune_code || (item.label === "Milano" || item.name === "Milano" ? "015146" : null)).filter(Boolean).map(String).map(s => s.trim()).filter(s => /^[0-9A-Za-z_-]+$/.test(s));
+    const codes = sourceList.map(item => {
+      const explicit = String(item.municipality_code || item.municipalityCode || item.istat_code || item.comune_code || "").trim();
+      if (/^\d{6}$/.test(explicit)) return explicit;
+      if (computedSelectionScope === "multi" && isResidentialStep2) {
+        const name = normalizeMunicipalityName(item.comune || item.name || item.label);
+        const matches = municipalityDensityLombardia.filter(([, label]) => normalizeMunicipalityName(label) === name);
+        // Mai scegliere un codice ambiguo.
+        if (matches.length === 1) return matches[0][0];
+      }
+      return item.label === "Milano" || item.name === "Milano" ? "015146" : null;
+    }).filter(Boolean);
     // Lista codici parziale (2026-11-14): la ricerca comuni non restituisce il
     // codice ISTAT, quindi con Milano + altri comuni partiva solo "015146" e il
     // backend restituiva soltanto Milano, perdendo gli altri comuni in quantita'
@@ -1577,14 +1599,22 @@ export function Step2({
     // altrimenti nessun filtro per codice (il frontend filtra per nome).
     if (codes.length > 0 && codes.length === sourceList.length) return Array.from(new Set(codes)).sort().join(",");
     return null;
-  }, [computedSelectionScope, selectedComuni, city]);
+  }, [computedSelectionScope, selectedComuni, city, isResidentialStep2]);
   const savedDistributionTargets = Array.isArray(data.distributionTargets) ? data.distributionTargets.filter(Boolean) : [];
   const shouldMigrateLegacyAllTarget = savedDistributionTargets.includes("all") && Boolean(data.activityType);
   const distributionTargetSelection = shouldMigrateLegacyAllTarget ? [data.activityType] : savedDistributionTargets.length > 0 ? savedDistributionTargets : [data.activityType].filter(Boolean);
+  // Solo la richiesta demografica D2D usa il raggio adattivo. POI, settori,
+  // civici, trasporti e raggio scelto dall'utente conservano i valori precedenti.
+  const territorialAnalysisRadiusKm = resolveMultiComuneAnalysisRadius({
+    enabled: isResidentialStep2 && computedSelectionScope === "multi",
+    baseRadiusKm: effectiveRadiusKm,
+    center: city,
+    municipalities: selectedMunicipalityItems,
+  });
   const analysisParams = useMemo(() => ({
     lat: queryCenterLat,
     lng: queryCenterLng,
-    radiusKm: effectiveRadiusKm,
+    radiusKm: territorialAnalysisRadiusKm,
     serviceType: svcType,
     municipality: selectedMunicipality,
     analysisLevel: requestedAnalysisLevel,
@@ -1593,7 +1623,7 @@ export function Step2({
     selectionScope: computedSelectionScope,
     selectedMunicipalityCodes: selectedMunicipalityCodes,
     targetSelection: distributionTargetSelection
-  }), [queryCenterLat, queryCenterLng, effectiveRadiusKm, svcType, selectedMunicipality, requestedAnalysisLevel, quantityForAnalysis, analysisScope, computedSelectionScope, selectedMunicipalityCodes, distributionTargetSelection]);
+  }), [queryCenterLat, queryCenterLng, territorialAnalysisRadiusKm, svcType, selectedMunicipality, requestedAnalysisLevel, quantityForAnalysis, analysisScope, computedSelectionScope, selectedMunicipalityCodes, distributionTargetSelection]);
   const {
     data: rawApiData,
     dataKey: analysisDataKey,
@@ -2165,6 +2195,8 @@ export function Step2({
     // A request already in flight must not populate another PV after a switch
     // or deletion. Clearing the debounce timer alone cannot cancel its response.
     let cancelled = false;
+    const explicitRevision = explicitGeocodeRevisionRef.current;
+    const autocompleteCurrent = () => !cancelled && explicitRevision === explicitGeocodeRevisionRef.current;
     const t = setTimeout(async () => {
       if (searchMode === "cap") {
         const trimmed = (search || "").trim();
@@ -2210,17 +2242,19 @@ export function Step2({
       // "via como" diventa Cormano/Como — la causa esatta del bug.
       const searchIntent = detectSearchIntent(search);
       const pointSearchIntent = searchMode === "address" && isMovementStep2;
+      if (!autocompleteCurrent()) return;
       const mapboxToken = import.meta.env.VITE_MAPBOX_TOKEN;
       if (mapboxToken) {
         try {
-          const mapboxTypes = searchIntent.intent === "address" || pointSearchIntent ? "address,poi,place,locality,neighborhood" : "place,locality,neighborhood";
+          const mapboxTypes = requestedCivicNumber(search) ? "address" : searchIntent.intent === "address" || pointSearchIntent ? "address,place,locality,neighborhood" : "place,locality,neighborhood";
           // G (16014bc): contesto "Italia" aggiunto solo alla richiesta Mapbox
           // per gli indirizzi, non al campo del visitatore.
           const mapboxQuery = searchIntent.intent === "address" && !/\bitalia\b/i.test(search)
             ? `${search.trim().replace(/,\s*$/, "")}, Italia` : search;
           const r = await fetch(`https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(mapboxQuery)}.json?access_token=${mapboxToken}&country=IT&types=${mapboxTypes}&language=it&limit=8`);
+          if (!r.ok) throw new Error(`Mapbox ${r.status}`);
           const d = await r.json();
-          if (cancelled) return;
+          if (!autocompleteCurrent()) return;
           if (d.features?.length) {
             // placeType conservato per la validazione tab Comune (vedi
             // NIL_LIKE_PLACE_TYPES): "neighborhood" per Brera/Duomo/ecc. NON
@@ -2263,7 +2297,7 @@ export function Step2({
               }
               return normalizeLocationResult(f, "mapbox");
             }).filter(Boolean);
-            if (cancelled) return;
+            if (!autocompleteCurrent()) return;
             setGeocodeSuggestions(rankLocationResults(mapboxSuggestions, search));
             return;
           }
@@ -2271,7 +2305,7 @@ export function Step2({
       }
       // Mapbox absent/blocked: present explicit search instead of querying
       // the public Nominatim endpoint on every keystroke.
-      if (!cancelled) setGeocodeSuggestions([]);
+      if (autocompleteCurrent()) setGeocodeSuggestions([]);
     }, 350);
     return () => { cancelled = true; clearTimeout(t); };
   }, [search, searchMode, isMovementStep2, data.activeZoneId]);
@@ -3342,6 +3376,7 @@ export function Step2({
   // il comune resta Milano (comune completo), ma il punto cercato diventa il
   // centro preferito della modalità Raggio (radiusCenterSource = "address").
   function startManualPinSelection() {
+    ++milanoSelectionRevisionRef.current;
     setManualPinMode(true);
     setAddressSearchError("");
     setDropOpen(false);
@@ -3414,8 +3449,14 @@ export function Step2({
     setSelectedComuni([pointCity]);
   }
   async function selectAddressPointInMilano(pointLabel, point) {
+    const ownerZoneId = activeZoneIdRef.current;
+    const submittedSearch = search;
+    const revision = ++milanoSelectionRevisionRef.current;
+    const isCurrentSelection = () => activeZoneIdRef.current === ownerZoneId && milanoSelectionRevisionRef.current === revision && currentGeocodeSearchRef.current === submittedSearch;
     try {
       const milano = await resolveMilanoCity();
+      // Reject a late result even after PV1 -> PV2 -> PV1.
+      if (!isCurrentSelection()) return;
       if (!milano) {
         debugStep2Warn("[ADDRESS_POINT_MILANO_RESOLVE_FAILED]", {
           pointLabel
@@ -3525,8 +3566,11 @@ export function Step2({
     }
   }
   async function selectMilanoAsNil(nilName, nilPoint = null) {
+    const ownerZoneId = activeZoneIdRef.current;
+    const revision = ++milanoSelectionRevisionRef.current;
     try {
       const milano = await resolveMilanoCity();
+      if (activeZoneIdRef.current !== ownerZoneId || milanoSelectionRevisionRef.current !== revision) return;
       if (!milano) {
         debugStep2Warn("[NIL_SUGGESTION_MILANO_RESOLVE_FAILED]", {
           nilName
@@ -5169,10 +5213,12 @@ export function Step2({
     if (typeof window !== "undefined" && typeof window.confirm === "function" && !window.confirm(`Eliminare "${label}" dalla campagna? Territorio e quantità di questo punto vendita verranno rimossi.`)) return;
     // Elimina + attiva il superstite in UN solo aggiornamento: lo stato di
     // lavoro del PV eliminato non resta mai caricato sul nuovo PV attivo.
+    ++milanoSelectionRevisionRef.current;
     setData(prev => deleteAndActivatePointOfSale(prev, zoneId, { resolveCity: resolveCampaignZoneCity }) || prev);
   }, [data.campaignZones, resolveCampaignZoneCity, setData]);
   const selectCampaignZone = useCallback(zoneId => {
     if (!campaignZones.some(z => z.id === zoneId)) return;
+    if (zoneId !== activeZoneIdRef.current) ++milanoSelectionRevisionRef.current;
     setData(prev => activatePointOfSale(prev, zoneId, { resolveCity: resolveCampaignZoneCity }));
   }, [campaignZones, resolveCampaignZoneCity, setData]);
   const gisSkeleton = (width = 54) => <span aria-hidden="true" style={{
@@ -5481,6 +5527,21 @@ export function Step2({
   const residualBlocksContinue = residualDecisionPending;
   // Gate della zona ATTIVA: D2D conserva il vincolo territoriale, H2H usa i
   // punti operativi (non il fabbisogno residenziale), Business usa i POI.
+  // Non permettere di confermare una campagna multi-comune con famiglie
+  // mancanti: le righe sintetiche a zero non sono dati territoriali validi.
+  const missingMultiComuneNames = isResidentialStep2 && computedSelectionScope === "multi"
+    ? selectedMunicipalitySummary.filter(item => {
+        const name = normalizeMunicipalityName(item.name);
+        const code = String(item.istat_code || "");
+        return !selZones.some(zone => {
+          if (!zone || zone.isFallback || !(Number(zone.families) > 0) || !(getZoneFullCoverageFlyers(zone) > 0)) return false;
+          const isNil = Boolean(zone.isNil || zone.territoryLevel === "nil" || zone.nilCode || zone.nil_code);
+          if (isNil) return name === "milano";
+          const zoneCode = String(zone.municipality_code || zone.comune_code || zone.istat_code || "");
+          return (code && zoneCode && code === zoneCode) || normalizeMunicipalityName(zone.name) === name;
+        });
+      }).map(item => item.name)
+    : [];
   const activeZoneQuoteReady = isBusinessStep2 ? activeZoneSelfReady && operationalSelectionReady && !gisLoading && !gisTimedOut : isMovementStep2 ? canContinueHandToHand({
     hasTerritory: Boolean(city),
     zoneReady: activeZoneSelfReady,
@@ -5492,7 +5553,7 @@ export function Step2({
     radiusKm,
     radiusCenter,
     loading: poiLoading
-  }) : !residualBlocksContinue && (residualDecisionMade || !step2ViewModel.ctaDisabled) && activeZoneSelfReady && operationalSelectionReady && (residualDecisionMade || coverageDecisionReady) && (residualDecisionMade || !coverageDecisionRequired || allocationStatus === "success");
+  }) : missingMultiComuneNames.length === 0 && !residualBlocksContinue && (residualDecisionMade || !step2ViewModel.ctaDisabled) && activeZoneSelfReady && operationalSelectionReady && (residualDecisionMade || coverageDecisionReady) && (residualDecisionMade || !coverageDecisionRequired || allocationStatus === "success");
   // FASE 1 MULTI-ZONE: ogni zona NON attiva deve essere stata validata con lo
   // stesso gate mentre era attiva (readyForQuote, scritto sotto). Con una sola
   // zona otherCampaignZones e' vuoto -> canContinueCalendar === gate di produzione.
@@ -5536,8 +5597,14 @@ export function Step2({
     });
   }, [data.activeZoneId, localZoneId, analysisOwnedByActiveZone, activeZoneSnapshotKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const campaignZonesOverview = useMemo(() => summarizeCampaignZones(data.campaignZones), [data.campaignZones]);
+  // Same canonical plan as Step 4, not the preliminary single-PV GIS estimates.
+  const multiPvQuotePlan = useMemo(() => svcType === "d2d" && campaignZonesOverview.isMultiZone && campaignZonesOverview.allZonesReady && activeZoneReadyForQuote && analysisOwnedByActiveZone && !gisLoading && !apiLoading
+    ? buildMultiPvTerritoryPlan(campaignZonesOverview, data.multiPvManualOwners || {})
+    : null, [svcType, campaignZonesOverview, activeZoneReadyForQuote, analysisOwnedByActiveZone, gisLoading, apiLoading, data.multiPvManualOwners]);
   const step2ConfigReady = !isBusinessStep2 && canContinueCalendar && residualDecisionMade;
-  const continueLabel = activeZoneQuoteReady && multiZoneServiceUnsupported
+  const continueLabel = missingMultiComuneNames.length > 0
+    ? `Dati territoriali mancanti: ${missingMultiComuneNames.join(", ")}`
+    : activeZoneQuoteReady && multiZoneServiceUnsupported
     ? "Più zone disponibili solo per Door to Door"
     : activeZoneQuoteReady && blockingCampaignZone
     ? `Completa ${getCampaignZoneQuoteLabel(blockingCampaignZone, blockingCampaignZoneIndex)} per continuare`
@@ -5911,7 +5978,7 @@ export function Step2({
           capSearchLoading={capSearchLoading}
           capSuggestions={capSuggestions}
           city={city}
-          clearGeocodeSuggestions={() => setGeocodeSuggestions([])}
+          clearGeocodeSuggestions={() => { ++milanoSelectionRevisionRef.current; setGeocodeSuggestions([]); }}
           col={col}
           data={data}
           dropOpen={dropOpen}
@@ -6001,6 +6068,17 @@ export function Step2({
           return `${a?.name || "Punto vendita"} e ${b?.name || "Punto vendita"}${o.certainty === "certain" ? " si sovrappongono" : " condividono parte del territorio"}`;
         }).join("; ")}{campaignZonesOverview.overlaps.length > 3 ? `; e altre ${campaignZonesOverview.overlaps.length - 3} sovrapposizioni.` : "."} Le stime per singolo PV in questo Step sono preliminari. Nello Step 4 le famiglie vengono conteggiate una sola volta (unione dei raggi) e le aree comuni assegnate al PV più vicino, con possibilità di modifica manuale.
         </div>}
+
+      {!isAdminView && svcType === "d2d" && campaignZonesOverview.isMultiZone && <div data-testid="step2-multi-pv-quote-plan" style={{ margin: "0 0 12px", padding: "12px", borderRadius: 10, border: "1px solid rgba(56,189,248,.4)", background: "rgba(56,189,248,.06)", fontFamily: F.sans, fontSize: 12, color: C.white }}>
+        <strong>Famiglie uniche stimate · riepilogo preventivo Multi-PV</strong>
+        {multiPvQuotePlan?.ready ? <>
+          <p data-testid="step2-multi-pv-unique-families" style={{margin: "8px 0"}}><strong>{formatNumber(multiPvQuotePlan.totalFamilies, "—")} famiglie uniche</strong> · {formatNumber(campaignZonesOverview.totalQuantity, "—")} volantini</p>
+          {multiPvQuotePlan.rows.map(row => <div key={row.id} data-testid="step2-multi-pv-quote-row" style={{display:"flex", flexWrap:"wrap", gap:6, justifyContent:"space-between", padding:"6px 0", borderTop:"1px solid rgba(255,255,255,.12)"}}>
+            <span>{row.name}</span><strong>{formatNumber(row.families, "—")} famiglie uniche assegnate</strong>
+          </div>)}
+          <small>{multiPvQuotePlan.method}. Stesso piano dello Step 4 a parità di territori, raggi e assegnazioni. I KPI GIS del singolo PV restano stime preliminari ottenute con un metodo diverso, non la base da cui sottrarre le sovrapposizioni.</small>
+        </> : <p style={{margin:"8px 0"}}>{multiPvQuotePlan ? "Famiglie uniche non determinabili: " + (multiPvQuotePlan.issues || []).slice(0,2).join(" · ") : "Completa e attendi l’analisi di tutti i punti vendita per ottenere il conteggio unico."}</p>}
+      </div>}
 
       {/* ========================================================= */}
       {/* REPORT TERRITORIALE AVANZATO — dashboard modulare, service-adaptive */}

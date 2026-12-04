@@ -267,7 +267,7 @@ function QuoteSelectionHeader({ onNav, comune, service }) {
           </p>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 24 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 320px), 1fr))", gap: 24, minWidth: 0 }}>
           {/* Card 1: Preventivo Guidato */}
           <motion.div
             whileHover={{ y: -4, borderColor: "rgba(255,255,255,.15)" }}
@@ -275,14 +275,17 @@ function QuoteSelectionHeader({ onNav, comune, service }) {
             style={{
               background: "#121B2A",
               borderRadius: 20,
-              padding: 32,
+              padding: "clamp(16px, 5vw, 32px)",
+              minWidth: 0,
+              boxSizing: "border-box",
+              overflowWrap: "anywhere",
               display: "flex",
               flexDirection: "column",
               border: "1px solid rgba(255,255,255,.06)",
               position: "relative"
             }}
           >
-            <div style={{ position: "absolute", top: 24, right: 24, background: "transparent", color: "rgba(255,255,255,.7)", border: "1px solid rgba(255,255,255,.2)", padding: "4px 12px", borderRadius: 20, fontSize: 11, fontWeight: 700, fontFamily: F.sans, display: "flex", alignItems: "center", gap: 6 }}>
+            <div style={{ alignSelf: "flex-start", marginBottom: 12, maxWidth: "100%", flexWrap: "wrap", background: "transparent", color: "rgba(255,255,255,.7)", border: "1px solid rgba(255,255,255,.2)", padding: "4px 12px", borderRadius: 20, fontSize: 11, fontWeight: 700, fontFamily: F.sans, display: "flex", alignItems: "center", gap: 6 }}>
               <Step1Icon name="star" size={12} /> Consigliato
             </div>
             <h3 style={{ fontFamily: F.serif, fontSize: 26, color: C.white, margin: "0 0 16px 0" }}>Preventivo Guidato</h3>
@@ -301,7 +304,7 @@ function QuoteSelectionHeader({ onNav, comune, service }) {
                 ))}
               </ul>
             </div>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: "auto" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12, marginTop: "auto" }}>
               <div>
                 <div style={{ fontSize: 10, fontWeight: 800, color: "rgba(255,255,255,.4)", letterSpacing: "1px", marginBottom: 4 }}>TEMPO MEDIO</div>
                 <div style={{ fontSize: 14, fontWeight: 700, color: C.white }}>3-5 minuti</div>
@@ -322,14 +325,17 @@ function QuoteSelectionHeader({ onNav, comune, service }) {
             style={{
               background: "#121B2A",
               borderRadius: 20,
-              padding: 32,
+              padding: "clamp(16px, 5vw, 32px)",
+              minWidth: 0,
+              boxSizing: "border-box",
+              overflowWrap: "anywhere",
               display: "flex",
               flexDirection: "column",
               border: "1px solid rgba(255,255,255,.06)",
               position: "relative"
             }}
           >
-            <div style={{ position: "absolute", top: 24, right: 24, background: "transparent", color: "rgba(255,255,255,.7)", border: "1px solid rgba(255,255,255,.2)", padding: "4px 12px", borderRadius: 20, fontSize: 11, fontWeight: 700, fontFamily: F.sans, display: "flex", alignItems: "center", gap: 6 }}>
+            <div style={{ alignSelf: "flex-start", marginBottom: 12, maxWidth: "100%", flexWrap: "wrap", background: "transparent", color: "rgba(255,255,255,.7)", border: "1px solid rgba(255,255,255,.2)", padding: "4px 12px", borderRadius: 20, fontSize: 11, fontWeight: 700, fontFamily: F.sans, display: "flex", alignItems: "center", gap: 6 }}>
               <Step1Icon name="lightning" size={12} /> Più veloce
             </div>
             <h3 style={{ fontFamily: F.serif, fontSize: 26, color: C.white, margin: "0 0 16px 0" }}>Preventivo Rapido</h3>
@@ -348,7 +354,7 @@ function QuoteSelectionHeader({ onNav, comune, service }) {
                 ))}
               </ul>
             </div>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: "auto" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12, marginTop: "auto" }}>
               <div>
                 <div style={{ fontSize: 10, fontWeight: 800, color: "rgba(255,255,255,.4)", letterSpacing: "1px", marginBottom: 4 }}>TEMPO MEDIO</div>
                 <div style={{ fontSize: 14, fontWeight: 700, color: C.white }}>Meno di 1 minuto</div>
@@ -369,14 +375,17 @@ function QuoteSelectionHeader({ onNav, comune, service }) {
             style={{
               background: "#121B2A",
               borderRadius: 20,
-              padding: 32,
+              padding: "clamp(16px, 5vw, 32px)",
+              minWidth: 0,
+              boxSizing: "border-box",
+              overflowWrap: "anywhere",
               display: "flex",
               flexDirection: "column",
               border: "1px solid rgba(255,255,255,.06)",
               position: "relative"
             }}
           >
-            <div style={{ position: "absolute", top: 24, right: 24, background: "transparent", color: "rgba(255,255,255,.7)", border: "1px solid rgba(255,255,255,.2)", padding: "4px 12px", borderRadius: 20, fontSize: 11, fontWeight: 700, fontFamily: F.sans, display: "flex", alignItems: "center", gap: 6 }}>
+            <div style={{ alignSelf: "flex-start", marginBottom: 12, maxWidth: "100%", flexWrap: "wrap", background: "transparent", color: "rgba(255,255,255,.7)", border: "1px solid rgba(255,255,255,.2)", padding: "4px 12px", borderRadius: 20, fontSize: 11, fontWeight: 700, fontFamily: F.sans, display: "flex", alignItems: "center", gap: 6 }}>
               <Step1Icon name="user" size={12} /> Supporto dedicato
             </div>
             <h3 style={{ fontFamily: F.serif, fontSize: 26, color: C.white, margin: "0 0 16px 0" }}>Consulenza Personalizzata</h3>
@@ -395,7 +404,7 @@ function QuoteSelectionHeader({ onNav, comune, service }) {
                 ))}
               </ul>
             </div>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: "auto" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12, marginTop: "auto" }}>
               <div>
                 <div style={{ fontSize: 10, fontWeight: 800, color: "rgba(255,255,255,.4)", letterSpacing: "1px", marginBottom: 4 }}>TEMPO MEDIO</div>
                 <div style={{ fontSize: 14, fontWeight: 700, color: C.white }}>{BUSINESS_RESPONSE_TIME[0].toUpperCase() + BUSINESS_RESPONSE_TIME.slice(1)}</div>

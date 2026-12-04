@@ -194,7 +194,10 @@ export function buildMultiPvTerritoryPlan(summary, manualOwners = {}, options = 
     // il minimo piu' alto fra quelle con almeno un volantino assegnato.
     const minimum = priced ? Math.max(0, ...municipalities.filter(c => c.quantity > 0).map(c => TERRITORY_MINIMUMS[c.tier] ?? 0)) : null;
     const minimumAdjustment = priced ? roundMoney(Math.max(0, minimum - subtotal)) : null;
-    return { id: pv.id, name: pv.name, label: pv.label, quantity: pv.quantity, families,
+    return { id: pv.id, name: pv.name, label: pv.label,
+      location: pv.source?.selectedSearchPoint?.label || pv.location || null,
+      radiusKm: pv.radiusKm ?? null, modeLabel: pv.modeLabel || null,
+      quantity: pv.quantity, families,
       municipalities, minimum, minimumAdjustment,
       distributionPrice: priced ? roundMoney(subtotal + minimumAdjustment) : null,
       capacityWarning: families < pv.quantity ? `${pv.name}: ${pv.quantity.toLocaleString('it-IT')} volantini richiesti ma solo ${families.toLocaleString('it-IT')} famiglie uniche assegnate. Riduci i volantini o amplia la zona.` : null };

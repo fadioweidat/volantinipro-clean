@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { haversineKm, resolveMultiComuneAnalysisRadius } from '../src/lib/step2/zoneGeoHelpers.js';
 
 import {
   POI_NO_SECTOR_MAX_RADIUS_KM,
@@ -116,8 +117,30 @@ test('solo usePoi riceve il raggio limitato: analisi, useSectors e formula tecni
   assert.match(step2Src, /\} = usePoi\(displayPoiLat, displayPoiLng, displayPoiRadius, svcType, distributionTargetSelection\);/);
   assert.match(step2Src, /\} = useSectors\(poiCenterLat, poiCenterLng, poiEffectiveRadiusKm, svcType\);/);
   assert.equal((step2Src.match(/poiQueryRadiusKm/g) || []).length, 2, 'definizione + fallback visuale POI, nessun altro uso');
-  // Il parametro di analisi resta il raggio tecnico.
-  assert.match(step2Src, /radiusKm: effectiveRadiusKm,/);
+  // Solo la richiesta ISTAT D2D multi-comune usa il raggio adattivo.
+  assert.match(step2Src, /radiusKm: territorialAnalysisRadiusKm,/);
+  assert.match(step2Src, /enabled: isResidentialStep2 && computedSelectionScope === "multi"/);
+  assert.match(step2Src, /baseRadiusKm: effectiveRadiusKm,/);
   assert.match(step2Src, /requestedAnalysisLevel === "nil" \? Math\.max\(15, numericRadiusKm\) : Math\.min\(Math\.max\(numericRadiusKm, 3\), 8\) : numericRadiusKm;/);
   assert.match(step2Src, /selectedComuni\.length > 1 \? Math\.max\(25, numericRadiusKm\)/);
+});
+
+test('D2D Monza + Bergamo: raggio tecnico ISTAT raggiunge entrambi, in entrambi gli ordini', () => {
+  // Coordinate fixture arrotondate; non usate per produrre dati ISTAT.
+  const monza = { lat: 45.584, lng: 9.274 };
+  const bergamo = { lat: 45.698, lng: 9.677 };
+  for (const [center, other] of [[monza, bergamo], [bergamo, monza]]) {
+    const km = resolveMultiComuneAnalysisRadius({ enabled: true, baseRadiusKm: 25, center, municipalities: [center, other] });
+    assert.ok(km > 25 && km <= 50);
+    assert.ok(km >= haversineKm(center.lat, center.lng, other.lat, other.lng));
+  }
+  assert.deepEqual(radii({ ...MULTI }), { analysis: 25, poiBase: 25, poiQuery: 6 });
+});
+
+test('raggio ISTAT adattivo: nessuna modifica a singolo comune, altri servizi o raggio utente', () => {
+  const a = { lat: 45.5, lng: 9.0 }, b = { lat: 45.9, lng: 10.1 };
+  assert.equal(resolveMultiComuneAnalysisRadius({ enabled: false, baseRadiusKm: 3, center: a, municipalities: [a,b] }), 3);
+  assert.equal(resolveMultiComuneAnalysisRadius({ enabled: true, baseRadiusKm: 3, center: a, municipalities: [a] }), 3);
+  assert.equal(resolveMultiComuneAnalysisRadius({ enabled: true, baseRadiusKm: 25, center: a, municipalities: [a,b] }), 50);
+  assert.equal(resolveMultiComuneAnalysisRadius({ enabled: true, baseRadiusKm: 25, center: a, municipalities: [a,{lat:null,lng:null}] }), 25);
 });

@@ -125,3 +125,25 @@ test('homepage declares one stable 192x192 PNG favicon in prerendered HTML', () 
   assert.match(iconLinks[0], /href="\/favicon\.png"/);
   assert.doesNotMatch(html, /rel="alternate icon"/);
 });
+
+test('mobile homepage snapshot has critical hero CSS and native usable navigation before JS', () => {
+  const html = read('dist/index.html');
+  assert.match(html, /<style data-vp-home-critical>[\s\S]*?\.vph-copy h1[\s\S]*?<\/style>/);
+  assert.match(html, /@media \(max-width:1279px\)[\s\S]*?\.vp-home-hero-desktop-links/);
+  const menu = html.match(/<details class="vp-home-snapshot-menu"[\s\S]*?<\/details>/)?.[0];
+  assert.ok(menu, 'snapshot menu');
+  for (const href of ['/preventivo','/login','/#prezzi','/#contatti']) assert.ok(menu.includes('href="'+href+'"'));
+  assert.doesNotMatch(read('dist/app-shell.html'), /data-vp-home-critical/);
+});
+
+test('initial home and quote HTML include shared responsive layout before React', () => {
+  for (const file of ['dist/index.html','dist/preventivo/index.html']) {
+    const html = read(file);
+    const css = html.match(/<style data-vp-snapshot-layout>([\s\S]*?)<\/style>/)?.[1];
+    assert.ok(css, file);
+    assert.match(css, /\*\{box-sizing:border-box;margin:0;padding:0\}/);
+    assert.match(css, /@media\(max-width:980px\)/);
+    assert.doesNotMatch(css, /html,body\{overflow-x:hidden\}/);
+  }
+  assert.doesNotMatch(read('dist/app-shell.html'), /data-vp-snapshot-layout/);
+});

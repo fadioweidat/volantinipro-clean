@@ -36,6 +36,7 @@ import { calculateQuotePricing, formatQuoteCurrency, resolveQuoteQuantity } from
 import { resolveConfiguratorDistributionZones } from "../../../lib/pricing/resolveConfiguratorDistributionZones.js";
 import { withAllocationForQuantity } from "../../../lib/pricing/rescaleZonesAllocation.js";
 import { URGENCY_SURCHARGE_PCT } from "../../../lib/pricing/distributionPricing.js";
+import { buildQuoteVatSummary } from "../../../lib/pricing/quoteVatSummary.js";
 import { computeGraphicEstimate, GRAPHIC_SERVICE_PRICE } from "../../../lib/pricing/graphicPricing.js";
 import { SUPPORT_EMAIL, SUPPORT_WHATSAPP } from "../../../lib/contactConfig.js";
 import { trackQuoteCompleted } from "../../../lib/analytics/siteEvents.js";
@@ -577,6 +578,7 @@ export function Step4({
   // Riepilogo prezzi (ticket §3): Distribuzione + Stampa + Grafica + Extra.
   // `total` = distribuzione + extra distribuzione (motore invariato).
   const grandTotal = total == null ? null : Number((total + printingLinePrice + graphicLinePrice).toFixed(2));
+  const multiPvVatSummary = isMultiZoneQuote ? buildQuoteVatSummary(grandTotal) : null;
   const assistantContext = buildQuoteAssistantStep4Context(data, {
     distributionBase: baseCost,
     smartPairingDiscount,
@@ -780,7 +782,7 @@ export function Step4({
   // "Affidabilita' stima" erano punteggi /100 da formule con costanti nostre
   // (o default 70/75/85): non si mostrano piu', ne' qui ne' nel PDF.
   const d2dScores = [];
-  const kpisPopulation = kpis.population ?? kpis.pop ?? (totP || null);
+  const kpisPopulation = isMultiZoneQuote ? null : kpis.population ?? kpis.pop ?? (totP || null);
   // PDF (2026-11-23): popolazione solo se e' un dato reale > 0. Con piu' PV la
   // popolazione unica non e' calcolabile (kpis.population = null) e
   // formatNumber(null) restituiva "0": la riga "Popolazione stimata 0" va tolta.
@@ -803,7 +805,9 @@ export function Step4({
   const radiusCommunesCount = !isMultiZoneQuote && data.areaMode === "radius" && Number(data.comuniNelRaggio) > 0 ? Number(data.comuniNelRaggio) : null;
   const summaryMunicipalityCount = radiusCommunesCount ?? (summaryMunicipalityNames.length || null);
   const kpisComuniCount = radiusCommunesCount ?? kpis.comuniCount ?? data.comuniNelRaggio ?? data.selectedComuni?.length ?? data.zones?.length ?? breakdownRows.length ?? selZ.length ?? null;
-  const d2dAreaKm2 = kpis.area || (selZ.length ? Math.round(selZ.reduce((a, z) => a + z.area, 0) * 10) / 10 : null);
+  // No validated aggregate surface in the canonical Multi-PV plan yet.
+  // The legacy area and selZ belong to the active PV, never to the union.
+  const d2dAreaKm2 = isMultiZoneQuote ? null : kpis.area || (selZ.length ? Math.round(selZ.reduce((a, z) => a + z.area, 0) * 10) / 10 : null);
   const d2dAvgDensity = d2dAreaKm2 && kpisPopulation ? Math.round(kpisPopulation / d2dAreaKm2) : null;
   const d2dSummarySources = data.sources?.length ? data.sources : [];
   const serviceSummaryConfig = {
@@ -1208,10 +1212,10 @@ export function Step4({
       areaMode: data.areaMode || "comune",
       selectedCaps: data.selectedCaps || [],
       capAnalysis: data.capAnalysis || [],
-      radiusKm: isMunicipalityMode || data.areaMode === "cap" ? null : data.radius,
-      coveredAreaKm2: kpis.area || (selZ.length ? Math.round(selZ.reduce((a, z) => a + z.area, 0) * 10) / 10 : null),
+      radiusKm: isMultiZoneQuote || isMunicipalityMode || data.areaMode === "cap" ? null : data.radius,
+      coveredAreaKm2: isMultiZoneQuote ? null : kpis.area || (selZ.length ? Math.round(selZ.reduce((a, z) => a + z.area, 0) * 10) / 10 : null),
       // Raggio/multi-PV: comuni coinvolti (i NIL valgono Milano), non solo il comune di partenza.
-      selectedMunicipalities: territoryCounts ? summaryMunicipalityNames : selectedZoneNames,
+      selectedMunicipalities: isMultiZoneQuote || territoryCounts ? summaryMunicipalityNames : selectedZoneNames,
       territoryCounts: territoryCounts ? {
         municipalityCount: territoryCounts.municipalityCount,
         nilCount: territoryCounts.nilCount,
@@ -1226,6 +1230,7 @@ export function Step4({
       estimatedFamiliesNote: uniqueFamiliesUndetermined ? UNIQUE_HOUSEHOLDS_NOT_DETERMINABLE_LABEL : null,
       uniqueFamiliesStatus: isMultiZoneQuote ? multiZoneSummary.uniqueFamiliesStatus : null,
       estimatedPopulation: svcType === "d2d" ? populationForPdf : null,
+      populationEstimateNote: isMultiZoneQuote && personsEstimate?.method === "istat_ratio_per_pv" ? personsSourceLabel : null,
       estimatedCoverage: svcType === "d2d" ? coverageForSummary : null,
       recommendedFlyers: svcType === "d2d" && Number(requiredQty) > 0 ? requiredQty : null,
       fullCoverageFlyers: svcType === "d2d" ? requiredQty ?? null : null,
@@ -1335,6 +1340,7 @@ export function Step4({
       // selezionata + grafica selezionata. La stampa resta INDICATIVA (da
       // confermare in tipografia) ma e' inclusa nel totale mostrato.
       grandTotal,
+      vatSummary: multiPvVatSummary,
       printingLine: (printingSelected && printPriceKnown) ? {
         label: "Stampa indicativa",
         amount: printingLinePrice,
@@ -1715,12 +1721,25 @@ export function Step4({
     }
     onNav?.("step2");
   }} onHome={() => onNav?.("home")} />;
-  return <div style={{
+  return <div className="vp-step4-shell" style={{
     maxWidth: 1200,
+    width: "100%",
+    minWidth: 0,
+    boxSizing: "border-box",
     margin: "0 auto",
-    padding: "28px 24px 140px"
+    padding: isMobile ? "24px 12px 140px" : "28px 24px 140px"
   }}>
       <style>{`
+        .vp-step4-columns > * { min-width:0; max-width:100%; }
+        @media (max-width:760px) {
+          .vp-step4-columns > * > * { min-width:0; max-width:100%; box-sizing:border-box; }
+          .vp-step4-columns [data-testid="step4-multizone-summary"] { min-width:0; overflow-wrap:anywhere; }
+          .vp-step4-columns .vp-step4-price-panel { min-width:0; max-width:100%; overflow-wrap:anywhere; }
+          .vp-step4-price-panel .vp-step4-price-row { display:grid !important; grid-template-columns:minmax(0,1fr) minmax(0,auto); gap:8px; align-items:baseline; }
+          .vp-step4-price-panel .vp-step4-price-row > * { min-width:0; }
+          .vp-step4-price-panel .vp-step4-price-row > :last-child { text-align:right; overflow-wrap:anywhere; }
+          .vp-step4-price-panel .vp-step4-investment-total { font-size:clamp(22px,6.8vw,30px) !important; letter-spacing:-.5px !important; }
+        }
         .s4-kpi-card:hover { background: rgba(255,255,255,.07) !important; border-color: rgba(255,255,255,.15) !important; }
         .s4-svc-card { transition: transform .18s ease, box-shadow .18s ease; }
         .s4-svc-card:hover { transform: translateY(-2px); box-shadow: 0 8px 28px rgba(0,0,0,.4); }
@@ -2212,9 +2231,10 @@ export function Step4({
           </div>}
       </div>
 
-      <div style={{
+      <div className="vp-step4-columns" style={{
       display: "grid",
-      gridTemplateColumns: isMobile ? "1fr" : "1fr 290px",
+      gridTemplateColumns: isMobile ? "minmax(0,1fr)" : "minmax(0,1fr) 290px",
+      minWidth: 0,
       gap: 16,
       paddingBottom: isMobile ? 96 : 0
     }}>
@@ -3157,6 +3177,7 @@ export function Step4({
               graphicLinePrice={graphicLinePrice}
               graphicServicePrice={GRAPHIC_SERVICE_PRICE}
               grandTotal={grandTotal}
+              vatSummary={multiPvVatSummary}
               eur={eur}
             />
 
