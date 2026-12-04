@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { build } from 'vite';
 import react from '@vitejs/plugin-react';
 import { SEO_ROUTES, getRouteMetadata } from '../src/lib/seo/routePolicy.js';
+import { BOOTSTRAP_LAYOUT_CSS } from '../src/layouts/public/bootstrapLayoutCss.js';
 
 const root = process.cwd();
 const out = path.resolve(root, 'dist');
@@ -20,7 +21,7 @@ function documentFor(metadata, body) {
     .replace(/<meta name="robots"[^>]*>/g, '')
     .replace(/<meta property="og:(title|description|url)"[^>]*>/g, (_, field) => `<meta property="og:${field}" content="${escape(field === 'url' ? metadata.canonical || '' : metadata[field])}">`)
     .replace(/<meta name="twitter:(title|description)"[^>]*>/g, (_, field) => `<meta name="twitter:${field}" content="${escape(metadata[field])}">`)
-    .replace('</head>', `${body ? css.map(file => `<link rel="stylesheet" href="/assets/${file}">`).join('') : ''}${body && metadata.page === 'home' ? `<style data-vp-home-critical>${homeCriticalCss}</style>` : ''}<meta name="robots" content="${metadata.robots}"></head>`);
+    .replace('</head>', `${body ? css.map(file => `<link rel="stylesheet" href="/assets/${file}">`).join('') : ''}${body && metadata.page === 'home' ? `<style data-vp-home-critical>${homeCriticalCss}</style>` : ''}${body && (metadata.page === 'home' || metadata.page === 'preventivo') ? `<style data-vp-snapshot-layout>${BOOTSTRAP_LAYOUT_CSS}</style>` : ''}<meta name="robots" content="${metadata.robots}"></head>`);
   // Replace only the static bootstrap root, leaving its retry mechanism and client entry intact.
   if (body) html = html.replace(/<div id="root">[\s\S]*?<\/div>\s*<\/div>/, `<div id="root" data-seo-snapshot="${metadata.page}">${body}</div>`);
   return html;

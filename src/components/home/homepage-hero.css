@@ -328,3 +328,15 @@
   #root[data-seo-snapshot="home"] .vph-inner, #root[data-seo-snapshot="home"] .vp-home-hero-nav { min-width:0; max-width:100%; }
   .home-shell-dark .vp-home-hero-nav { gap:8px !important; }
 }
+
+/* Match the narrow client layout during the initial HTML snapshot as well.
+   Shrink tracks/items instead of hiding horizontal overflow. */
+@media (max-width:760px) {
+  .home-shell-dark .vp-home-contact-actions { flex-direction:column !important; min-width:0; max-width:100%; }
+  .home-shell-dark .vp-home-contact-actions > * { flex:0 1 auto !important; min-width:0; width:100% !important; overflow-wrap:anywhere; }
+  .home-shell-dark .vp-home-contact-actions > * > span { min-width:0; }
+  .home-shell-dark .footer-grid, .home-shell-dark .footer-zones-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .home-shell-dark .footer-grid > *, .home-shell-dark .footer-zones-grid > * { min-width:0; overflow-wrap:anywhere; }
+  .home-shell-dark .footer-bottom { min-width:0; overflow-wrap:anywhere; }
+  .home-shell-dark .vph-inner, .home-shell-dark .vph-composition { min-width:0; max-width:100%; }
+}

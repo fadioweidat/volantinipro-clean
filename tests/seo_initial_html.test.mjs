@@ -135,3 +135,15 @@ test('mobile homepage snapshot has critical hero CSS and native usable navigatio
   for (const href of ['/preventivo','/login','/#prezzi','/#contatti']) assert.ok(menu.includes('href="'+href+'"'));
   assert.doesNotMatch(read('dist/app-shell.html'), /data-vp-home-critical/);
 });
+
+test('initial home and quote HTML include shared responsive layout before React', () => {
+  for (const file of ['dist/index.html','dist/preventivo/index.html']) {
+    const html = read(file);
+    const css = html.match(/<style data-vp-snapshot-layout>([\s\S]*?)<\/style>/)?.[1];
+    assert.ok(css, file);
+    assert.match(css, /\*\{box-sizing:border-box;margin:0;padding:0\}/);
+    assert.match(css, /@media\(max-width:980px\)/);
+    assert.doesNotMatch(css, /html,body\{overflow-x:hidden\}/);
+  }
+  assert.doesNotMatch(read('dist/app-shell.html'), /data-vp-snapshot-layout/);
+});
