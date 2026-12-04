@@ -9,7 +9,7 @@ import { readComuneParam, readServiceParam } from "../../lib/quote/quoteComunePa
 import { buildHomeCalculatorAnalysisArgs, buildQuickQuoteAnchorAnalysisArgs, readHomeCalculatorAnalysis, splitQuickQuoteComuni } from "../../lib/quote/homeCalculatorAnalysis.js";
 import { MILANO_SNAPSHOT } from "../../lib/quote/milanoSnapshotSource.js";
 import { ISTAT_HOUSEHOLDS_SHORT } from "../../lib/istatCitation.js";
-import { buildExtraServicesRegistry, buildExtraServicesById, buildOptionalExtras, OPTIONAL_EXTRAS_ORDER } from "../../lib/extraServicesRegistry.js";
+import { buildExtraServicesRegistry, buildExtraServicesById, buildOptionalExtras, OPTIONAL_EXTRAS_ORDER, CONTROL_PRO_INCLUDED_IDS } from "../../lib/extraServicesRegistry.js";
 import { TIMING_OPTIONS, TimingUrgencyPicker } from "../../components/TimingUrgencyPicker.jsx";
 import { printQuotePdf } from "../../lib/pdf/printQuotePdf.js";
 import { distributionTypes } from "../../lib/distributionTypes.js";
@@ -117,7 +117,10 @@ export default function QuickQuotePage({ onStart, onContact, data }) {
   const [printed, setPrinted] = useState("true");
   const [timing, setTiming] = useState("asap");
   const [customDate, setCustomDate] = useState("");
-  const [extraIds, setExtraIds] = useState([]);
+  const [selectedExtraIds, setExtraIds] = useState([]);
+  const extraIds = selectedExtraIds.includes("control_pro")
+    ? selectedExtraIds.filter((id) => !CONTROL_PRO_INCLUDED_IDS.includes(id))
+    : selectedExtraIds;
   const [showAdvancedExtras, setShowAdvancedExtras] = useState(false);
   const [quantityAcknowledged, setQuantityAcknowledged] = useState(false);
   // Timeout client-side per-comune (H2H/B2B) — indice true quando lo slot ha
@@ -445,7 +448,12 @@ export default function QuickQuotePage({ onStart, onContact, data }) {
   const activeAdvancedCount = useMemo(() => extraIds.filter((id) => ADVANCED_EXTRA_IDS.includes(id)).length, [extraIds, ADVANCED_EXTRA_IDS]);
 
   const toggleExtra = (id) => {
-    setExtraIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+    setExtraIds((prev) => {
+      if (prev.includes("control_pro") && CONTROL_PRO_INCLUDED_IDS.includes(id)) return prev;
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      if (id === "control_pro") return [...prev.filter((x) => !CONTROL_PRO_INCLUDED_IDS.includes(x)), id];
+      return [...prev, id];
+    });
   };
 
   // PREZZO — P1 PRICING ENGINE sezione 21: centralizzato su
@@ -530,10 +538,7 @@ export default function QuickQuotePage({ onStart, onContact, data }) {
     ? `Data: ${customDate}`
     : (TIMING_OPTIONS.find((t) => t.id === timing)?.label || "Appena possibile");
 
-  const handleRequestQuote = async () => {
-    if (!canPrice || submitState === "submitting" || submitState === "success") return;
-
-    // Validazione recapiti cliente
+  // Validazione condivisa tra stato UI e guardia di invio.
     const errors = {};
     const nomeTrimmed = clientForm.nome.trim();
     if (!nomeTrimmed || nomeTrimmed.length < 2) {
@@ -549,7 +554,12 @@ export default function QuickQuotePage({ onStart, onContact, data }) {
       errors.telefono = "Inserisci un numero di telefono valido (almeno 6 cifre)";
     }
 
-    if (Object.keys(errors).length > 0) {
+  const contactsValid = Object.keys(errors).length === 0;
+  const canSubmit = canPrice && contactsValid && submitState !== "submitting" && submitState !== "success";
+
+  const handleRequestQuote = async () => {
+    if (!canPrice || submitState === "submitting" || submitState === "success") return;
+    if (!contactsValid) {
       setClientErrors(errors);
       if (contactSectionRef.current) {
         contactSectionRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -1313,7 +1323,8 @@ export default function QuickQuotePage({ onStart, onContact, data }) {
               {/* 3 Extra principali visibili subito */}
               <div style={{ display: "flex", flexDirection: "column", gap: 7, marginBottom: 12 }}>
                 {mainExtras.map((ext) => {
-                  const selected = extraIds.includes(ext.id);
+                  const included = extraIds.includes("control_pro") && CONTROL_PRO_INCLUDED_IDS.includes(ext.id);
+                  const selected = included || extraIds.includes(ext.id);
                   return (
                     <label
                       key={ext.id}
@@ -1321,10 +1332,10 @@ export default function QuickQuotePage({ onStart, onContact, data }) {
                         display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", borderRadius: 9,
                         border: `1px solid ${selected ? C.blue : "rgba(255,255,255,.09)"}`,
                         background: selected ? `${C.blue}14` : "rgba(255,255,255,.025)",
-                        cursor: "pointer", transition: "all .15s ease",
+                        cursor: included ? "default" : "pointer", transition: "all .15s ease",
                       }}
                     >
-                      <input type="checkbox" checked={selected} onChange={() => toggleExtra(ext.id)} style={{ accentColor: C.blue }} />
+                      <input type="checkbox" checked={selected} disabled={included} onChange={() => toggleExtra(ext.id)} style={{ accentColor: C.blue }} />
                       <div style={{ flex: 1 }}>
                         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                           <span style={{ fontFamily: F.sans, fontSize: 12.5, fontWeight: 700, color: C.white }}>{ext.label}</span>
@@ -1336,7 +1347,7 @@ export default function QuickQuotePage({ onStart, onContact, data }) {
                         </div>
                         <div style={{ fontFamily: F.sans, fontSize: 11, color: "rgba(255,255,255,.45)", marginTop: 1 }}>{ext.description}</div>
                       </div>
-                      <div style={{ fontFamily: F.sans, fontSize: 12.5, fontWeight: 800, color: C.blue, whiteSpace: "nowrap" }}>+{money(ext.price)}</div>
+                      <div style={{ fontFamily: F.sans, fontSize: 12.5, fontWeight: 800, color: C.blue, whiteSpace: "nowrap" }}>{included ? "Incluso" : "+" + money(ext.price)}</div>
                     </label>
                   );
                 })}
@@ -1490,8 +1501,8 @@ export default function QuickQuotePage({ onStart, onContact, data }) {
               <div style={{ fontFamily: F.sans, fontSize: 11, fontWeight: 800, letterSpacing: ".1em", textTransform: "uppercase", color: "rgba(255,255,255,.45)" }}>
                 Riepilogo preventivo
               </div>
-              <span style={{ padding: "2px 7px", borderRadius: 4, background: canPrice ? "rgba(34,197,94,.15)" : "rgba(234,179,8,.15)", color: canPrice ? C.green : C.yellow, fontFamily: F.sans, fontSize: 10, fontWeight: 800 }}>
-                {canPrice ? "Pronto" : "Incompleto"}
+              <span style={{ padding: "2px 7px", borderRadius: 4, background: canPrice && contactsValid ? "rgba(34,197,94,.15)" : "rgba(234,179,8,.15)", color: canPrice && contactsValid ? C.green : C.yellow, fontFamily: F.sans, fontSize: 10, fontWeight: 800 }}>
+                {!canPrice ? "Incompleto" : contactsValid ? "Pronto per l’invio" : "Recapiti da completare"}
               </span>
             </div>
 
@@ -1606,18 +1617,18 @@ export default function QuickQuotePage({ onStart, onContact, data }) {
             <button
               type="button"
               onClick={handleRequestQuote}
-              disabled={!canPrice || submitState === "submitting"}
+              disabled={!canSubmit}
               style={{
                 width: "100%", padding: "14px", borderRadius: 10, border: "none",
-                background: canPrice && submitState !== "submitting" ? C.orange : "rgba(255,255,255,.08)",
-                color: canPrice && submitState !== "submitting" ? C.white : "rgba(255,255,255,.35)",
+                background: canSubmit ? C.orange : "rgba(255,255,255,.08)",
+                color: canSubmit ? C.white : "rgba(255,255,255,.35)",
                 fontFamily: F.sans, fontSize: 14, fontWeight: 800,
-                cursor: canPrice && submitState !== "submitting" ? "pointer" : "not-allowed", marginBottom: 10,
-                boxShadow: canPrice && submitState !== "submitting" ? "0 8px 20px rgba(232,87,26,.3)" : "none",
+                cursor: canSubmit ? "pointer" : "not-allowed", marginBottom: 10,
+                boxShadow: canSubmit ? "0 8px 20px rgba(232,87,26,.3)" : "none",
                 transition: "all .15s ease",
               }}
             >
-              {submitState === "submitting" ? "Invio in corso…" : canPrice ? "Ricevi il preventivo" : "Completa i dati"}
+              {submitState === "submitting" ? "Invio in corso…" : canSubmit ? "Ricevi il preventivo" : "Completa i dati"}
             </button>
 
             <div style={{ fontFamily: F.sans, fontSize: 10, color: "rgba(255,255,255,.35)", lineHeight: 1.45, marginBottom: 16 }}>
