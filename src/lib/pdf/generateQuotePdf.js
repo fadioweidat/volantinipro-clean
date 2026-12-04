@@ -1,5 +1,6 @@
 import { ISTAT_REFERENCE_DATE, PDF_HOUSEHOLDS_SOURCE_NOTE } from "../istatCitation.js";
 import { textWidth, wrapToWidth } from "./pdfTextMetrics.js";
+import { TERRITORY_LABELS } from "../pricing/distributionPricing.js";
 
 const PAGE = { w: 595.28, h: 841.89, margin: 42 };
 const COLORS = {
@@ -470,8 +471,11 @@ function tableColumnWidths(count, widths) {
   return given.map(v => (v * total) / sum);
 }
 
-function table(w, headers, rows, widths) {
-  if (!rows.length) return;
+function table(w, headers, rows, widths, lead = null) {
+  if (!rows.length) {
+    if (lead) { w.ensure(lead.height); lead.draw(w); }
+    return;
+  }
   const x0 = PAGE.margin;
   const total = PAGE.w - PAGE.margin * 2;
   const cols = tableColumnWidths(headers.length, widths);
@@ -489,7 +493,9 @@ function table(w, headers, rows, widths) {
   };
   const bodyLines = rows.map(row => row.map((cell, i) => wrapToWidth(safe(cell) || "-", cols[i] - TABLE_PAD_X * 2, BODY, "F1")));
   const rowHeight = lines => Math.max(24, PAD_Y * 2 + Math.max(...lines.map(l => l.length)) * BODY_LH);
-  w.ensure(headerH + rowHeight(bodyLines[0]) + 8);
+  // Keep the PV identity block with its table header AND first data row.
+  w.ensure(headerH + rowHeight(bodyLines[0]) + 8 + (lead?.height || 0));
+  if (lead) lead.draw(w);
   drawHeader();
   bodyLines.forEach(lines => {
     const h = rowHeight(lines);
@@ -506,6 +512,23 @@ function table(w, headers, rows, widths) {
     w.move(h);
   });
   w.move(10);
+}
+
+// Full measured lines, no four-line KV truncation for addresses.
+function pvTableLead(pv) {
+  const width = PAGE.w - PAGE.margin * 2 - 20;
+  const lines = [
+    ...wrapToWidth(safe(pv.name) || "Punto vendita", width, 10, "F2").map(text => ({text, size:10, font:"F2"})),
+    ...wrapToWidth(safe(pv.location) || "Sede non specificata", width, 9, "F1").map(text => ({text, size:9, font:"F1"})),
+    ...wrapToWidth(pv.radiusKm != null ? `Raggio: ${formatNumberIT(pv.radiusKm, 1)} km` : safe(pv.modeLabel) || "Modalità non specificata", width, 9, "F1").map(text => ({text, size:9, font:"F1"})),
+    ...wrapToWidth(`${formatNumberIT(pv.quantity)} volantini, ${formatNumberIT(pv.families)} famiglie uniche, distribuzione ${formatCurrencyIT(pv.distributionPrice)}.`, width, 9, "F1").map(text => ({text, size:9, font:"F1"})),
+  ];
+  const blockH = 18 + lines.length * 13;
+  return {height:blockH + 8, draw(w) {
+    w.rect(PAGE.margin, w.y - blockH, PAGE.w - PAGE.margin * 2, blockH, "1 0.97 0.93", "0.99 0.73 0.45");
+    lines.forEach((line, i) => w.textAt(line.text, PAGE.margin + 10, w.y - 12 - i * 13, line.size, COLORS.ink, line.font));
+    w.move(blockH + 8);
+  }};
 }
 
 function renderPdf(model) {
@@ -565,9 +588,10 @@ function renderPdf(model) {
   kvGrid(w, [
     { label: "Comune / zona principale", value: model.area.mainArea },
     { label: "CAP selezionati", value: (model.area.selectedCaps || []).join(" - ") },
-    { label: "Raggio analisi", value: model.area.radiusKm ? `${formatNumberIT(model.area.radiusKm, 1)} km` : null },
-    { label: "Superficie coperta", value: formatAreaKm2(model.area.coveredAreaKm2) },
-    { label: model.area.territoryCounts ? "Comuni coinvolti" : "Comuni selezionati", value: (model.area.selectedMunicipalities || []).join(" - ") },
+    { label: "Raggio analisi", value: model.pointOfSaleBreakdown?.rows?.length ? null : model.area.radiusKm ? `${formatNumberIT(model.area.radiusKm, 1)} km` : null },
+    { label: "Superficie coperta", value: model.pointOfSaleBreakdown?.rows?.length ? null : formatAreaKm2(model.area.coveredAreaKm2) },
+    { label: model.area.territoryCounts || model.pointOfSaleBreakdown?.rows?.length ? "Comuni coinvolti" : "Comuni selezionati", value: (model.area.selectedMunicipalities || []).join(" - ") },
+    { label: "Punti vendita", value: model.pointOfSaleBreakdown?.rows?.length ? `${model.pointOfSaleBreakdown.rows.length} sedi (indirizzi e raggi in sezione 3A)` : null },
     { label: "Modalit\u00e0 selezione", value: model.area.selectionMode },
     { label: "Famiglie stimate", value: formatNumberIT(model.outputs.estimatedFamilies) ?? model.outputs.estimatedFamiliesNote ?? null },
     { label: "Popolazione stimata", value: formatNumberIT(model.outputs.estimatedPopulation) },
@@ -580,6 +604,8 @@ function renderPdf(model) {
     { label: "Quantit\u00e0 mancante", value: model.outputs.missingFlyers > 0 ? formatNumberIT(model.outputs.missingFlyers) : null },
   ]);
   if (model.outputs.estimatedFamilies != null) paragraph(w, PDF_HOUSEHOLDS_SOURCE_NOTE);
+  if (model.outputs.populationEstimateNote && model.outputs.estimatedPopulation != null) paragraph(w, model.outputs.populationEstimateNote);
+  if (model.pointOfSaleBreakdown?.rows?.length) paragraph(w, "Superficie complessiva non calcolata: il dettaglio dei singoli raggi non rappresenta la superficie della loro unione.");
   const qExplanation = model.quantityExplanation || quantityExplanation(model);
   if (qExplanation) paragraph(w, qExplanation);
   if (model.outputs.coverageStatus === "partial") paragraph(w, "Hai scelto di continuare con copertura parziale.");
@@ -613,12 +639,10 @@ function renderPdf(model) {
     paragraph(w, model.pointOfSaleBreakdown.method);
     paragraph(w, `Totale famiglie uniche stimate: ${formatNumberIT(model.pointOfSaleBreakdown.totalFamilies)}. Aree sovrapposte assegnate a un solo PV.`);
     for (const pv of model.pointOfSaleBreakdown.rows) {
-      w.ensure(58);
-      paragraph(w, `${pv.name}: ${formatNumberIT(pv.quantity)} volantini, ${formatNumberIT(pv.families)} famiglie uniche, distribuzione ${formatCurrencyIT(pv.distributionPrice)}.`);
-      table(w, ["Comune", "Famiglie", "Volantini", "Fascia", "EUR/1.000 PV", "Prezzo"], pv.municipalities.map(c => [
-        c.name, formatNumberIT(c.families), formatNumberIT(c.quantity), c.tier,
+      table(w, ["Comune", "Famiglie", "Volantini", "Fascia", "EUR/1.000 PV", "Prezzo"], (pv.municipalities || []).map(c => [
+        c.name, formatNumberIT(c.families), formatNumberIT(c.quantity), TERRITORY_LABELS[c.tier] || c.tier,
         formatCurrencyIT(c.ratePerThousand), formatCurrencyIT(c.price),
-      ]), [110, 75, 67, 97, 80, 82]);
+      ]), [110, 75, 67, 97, 80, 82], pvTableLead(pv));
       if (pv.minimumAdjustment > 0) paragraph(w, `Adeguamento al minimo del PV (una sola volta): ${formatCurrencyIT(pv.minimumAdjustment)}.`);
     }
     for (const warning of model.pointOfSaleBreakdown.capacityWarnings || []) paragraph(w, `ATTENZIONE: ${warning}`);
@@ -626,6 +650,7 @@ function renderPdf(model) {
 
   // Regola Fadi 2026-11-22: i punteggi /100 (formule con costanti nostre) non
   // si stampano piu'. La sezione "Indicatori servizio" e' stata tolta.
+  w.ensure(160); // keep the title with the first KPI row
   section(w, "4. AdminInfo / ISTAT summary", `Sintesi demografica ed economica · dati ISTAT al ${ISTAT_REFERENCE_DATE}`);
   kvGrid(w, model.adminInfo.map(i => ({ label: i.label, value: i.value })));
 
@@ -664,11 +689,27 @@ function renderPdf(model) {
       formatCurrencyIT(model.pricing.graphicLine.amount),
     ]] : []),
   ], [210, 115, 105, 80]);
-  w.ensure(54);
-  w.rect(PAGE.margin, w.y - 40, PAGE.w - PAGE.margin * 2, 40, "1 0.97 0.93", "0.99 0.73 0.45");
-  w.textAt("Totale complessivo", PAGE.margin + 12, w.y - 25, 12, COLORS.ink, "F2");
-  w.textAt(formatCurrencyIT(model.pricing.grandTotal ?? model.pricing.total), PAGE.w - PAGE.margin - 120, w.y - 25, 16, COLORS.orange, "F2");
-  w.move(54);
+  const vat = model.pricing.vatSummary;
+  if (vat && [vat.net, vat.ratePct, vat.vatAmount, vat.gross].every(Number.isFinite)) {
+    // All tax values come from the SAME Step 4 summary; keep them together.
+    w.ensure(92);
+    w.rect(PAGE.margin, w.y - 78, PAGE.w - PAGE.margin * 2, 78, "1 0.97 0.93", "0.99 0.73 0.45");
+    const fiscalRows = [["Imponibile (IVA esclusa)", vat.net], [`IVA ${formatNumberIT(vat.ratePct)}%`, vat.vatAmount], ["Totale IVA inclusa", vat.gross]];
+    fiscalRows.forEach(([label, amount], i) => {
+      const size = i === 2 ? 14 : 11;
+      const font = i === 2 ? "F2" : "F1";
+      const value = formatCurrencyIT(amount);
+      w.textAt(label, PAGE.margin + 12, w.y - 18 - 24 * i, size, COLORS.ink, font);
+      w.textAt(value, PAGE.w - PAGE.margin - 12 - textWidth(value, size, font), w.y - 18 - 24 * i, size, i === 2 ? COLORS.orange : COLORS.ink, font);
+    });
+    w.move(92);
+  } else {
+    w.ensure(54);
+    w.rect(PAGE.margin, w.y - 40, PAGE.w - PAGE.margin * 2, 40, "1 0.97 0.93", "0.99 0.73 0.45");
+    w.textAt("Totale complessivo", PAGE.margin + 12, w.y - 25, 12, COLORS.ink, "F2");
+    w.textAt(formatCurrencyIT(model.pricing.grandTotal ?? model.pricing.total), PAGE.w - PAGE.margin - 120, w.y - 25, 16, COLORS.orange, "F2");
+    w.move(54);
+  }
   // Note di prezzo (es. Hand to Hand: volantini stimati, spostamento fuori Milano senza importo).
   (model.pricing.notes || []).forEach((note) => paragraph(w, note));
   if (model.pricing.printingLine?.inTotal) {
@@ -677,7 +718,7 @@ function renderPdf(model) {
   if (model.pricing.graphicLine && !model.pricing.graphicLine.inTotal) {
     paragraph(w, model.pricing.graphicLine.note ? `Grafica: ${model.pricing.graphicLine.note}.` : "Grafica non inclusa nel totale.");
   }
-  paragraph(w, "IVA esclusa. Il preventivo \u00e8 soggetto a conferma operativa; nessun pagamento anticipato.");
+  paragraph(w, vat ? "Il preventivo \u00e8 soggetto a conferma operativa; nessun pagamento anticipato." : "IVA esclusa. Il preventivo \u00e8 soggetto a conferma operativa; nessun pagamento anticipato.");
 
   section(w, "7. Fonti dati", "Origine dei dati utilizzati");
   paragraph(w, model.sources.join(" - ") || "Fonti non disponibili");

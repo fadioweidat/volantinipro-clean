@@ -3,7 +3,7 @@ import { formatFlyersRange } from "../../../../lib/pricing/handToHandPricing.js"
 import { Step1Icon } from "../../../../components/Step1Icon.jsx";
 import { C, F } from "../../../../lib/constants.js";
 
-export function Step4PricingSummaryPanel({ tLabel, baseCost, h2hDetail = null, serviceExtras, disc, smartPairingDiscount, data, urgencySurchargePctLabel, urgSurch, subDiscPct, planDiscountAmount, isQuick, total, flyerQty, svcType, kpis, totF, isMultiZoneQuote = false, printingExtra, printingEstimatedPrice, printPriceKnown = true, printingSelected = false, printingLinePrice = 0, artworkRequired = false, artworkSelected = false, graphicLinePrice = 0, graphicServicePrice = 79, grandTotal, eur }) {
+export function Step4PricingSummaryPanel({ tLabel, baseCost, h2hDetail = null, serviceExtras, disc, smartPairingDiscount, data, urgencySurchargePctLabel, urgSurch, subDiscPct, planDiscountAmount, isQuick, total, flyerQty, svcType, kpis, totF, isMultiZoneQuote = false, printingExtra, printingEstimatedPrice, printPriceKnown = true, printingSelected = false, printingLinePrice = 0, artworkRequired = false, artworkSelected = false, graphicLinePrice = 0, graphicServicePrice = 79, grandTotal, vatSummary = null, eur }) {
   const extrasSubtotal = (serviceExtras || []).reduce((sum, e) => {
     const n = typeof e.raw === "number" ? e.raw : Number(String(e.v || "").replace(/[^0-9.,-]/g, "").replace(",", "."));
     return sum + (Number.isFinite(n) ? n : 0);
@@ -236,14 +236,15 @@ export function Step4PricingSummaryPanel({ tLabel, baseCost, h2hDetail = null, s
                   fontFamily: F.sans,
                   fontSize: 11,
                   color: "rgba(255,255,255,.42)"
-                }}>IVA 22% (esclusa)</span>
+                }}>IVA {vatSummary?.ratePct ?? 22}% (esclusa)</span>
                   <span style={{
                   fontFamily: F.sans,
                   fontSize: 11,
                   fontWeight: 600,
                   color: "rgba(255,255,255,.5)"
-                }}>+{eur(total * 0.22)}</span>
+                }}>+{eur(vatSummary ? vatSummary.vatAmount : total * 0.22)}</span>
                 </div>
+                {vatSummary && row5("Totale IVA inclusa", eur(vatSummary.gross), { strong: true })}
               </div>
             </div>
 
