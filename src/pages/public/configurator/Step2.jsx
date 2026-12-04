@@ -31,6 +31,7 @@ import { buildStep2ViewModel, getCoverageStatus } from "../../../lib/step2/build
 import { canContinueHandToHand } from "../../../lib/step2/operationalContinueGate.js";
 import { BUSINESS_DELIVERY_METHODS, BUSINESS_RECIPIENTS, businessCategoryLabel, businessOptionLabel, calculateBusinessMaterials, calculateBusinessOperationalPlan, getBusinessCopiesForPoi, resolveVerifiedCompetitorCount } from "../../../lib/business/business-config.js";
 import { CAP_LOMBARDIA } from "../../../lib/step2/capLombardia.js";
+import { municipalityDensityLombardia } from "../../../lib/step2/municipalityDensityLombardia.generated.js";
 import { checkMilanoTerritory } from "../../../lib/step2/milanoTerritoryHelper.js";
 import { computeDoorToDoorCoverage, getZoneFullCoverageFlyers } from "../../../lib/doorToDoorCoverage.js";
 import { confirmedSourcesOrFallback, defaultLayerState, normalizeDataSourceLabel, sourceIsConfirmed } from "../../../lib/dataSources.js";
@@ -1537,7 +1538,18 @@ export function Step2({
   // dal centroide del comune scelto (soglia più ampia con più comuni scelti
   // manualmente). Diverso da `radiusKm` (sopra), che è solo per la UI e resta
   // null in modalità Comune perché lì non va mostrato alcun raggio.
-  const effectiveRadiusKm = isComuneMode ? selectedComuni && selectedComuni.length > 1 ? Math.max(25, numericRadiusKm)
+  // Multi-comune: il raggio tecnico deve raggiungere anche i comuni distanti.
+  // Limite conservativo per evitare query geografiche illimitate: se non
+  // restituisce tutti i comuni, il gate sotto impedisce il preventivo parziale.
+  const multiComuneQueryRadius = useMemo(() => {
+    if (!isResidentialStep2 || !isComuneMode || selectedMunicipalityItems.length < 2) return 25;
+    const validCoord = (v) => v == null || v === "" ? NaN : Number(v);
+    const distances = selectedMunicipalityItems.map(item => haversineKm(
+      validCoord(city?.lat), validCoord(city?.lng), validCoord(item?.lat), validCoord(item?.lng)
+    )).filter(Number.isFinite);
+    return Math.max(25, Math.min(50, Math.ceil(Math.max(0, ...distances) + 15)));
+  }, [isResidentialStep2, isComuneMode, selectedMunicipalityItems, city?.lat, city?.lng]);
+  const effectiveRadiusKm = isComuneMode ? selectedComuni && selectedComuni.length > 1 ? Math.max(multiComuneQueryRadius, numericRadiusKm)
   // Milano comune completo (analisi NIL): il clamp 3-8km sweepava solo le
   // NIL intorno al centroide (di fatto DUOMO e poco altro) — servono ~15km
   // dal centroide per coprire l'intero territorio comunale e recuperare
@@ -1569,7 +1581,17 @@ export function Step2({
   const selectedMunicipalityCodes = useMemo(() => {
     if (computedSelectionScope !== "multi" && computedSelectionScope !== "municipality") return null;
     const sourceList = Array.isArray(selectedComuni) && selectedComuni.length > 0 ? selectedComuni : city ? [city] : [];
-    const codes = sourceList.map(item => item.municipality_code || item.istat_code || item.comune_code || (item.label === "Milano" || item.name === "Milano" ? "015146" : null)).filter(Boolean).map(String).map(s => s.trim()).filter(s => /^[0-9A-Za-z_-]+$/.test(s));
+    const codes = sourceList.map(item => {
+      const explicit = String(item.municipality_code || item.municipalityCode || item.istat_code || item.comune_code || "").trim();
+      if (/^\d{6}$/.test(explicit)) return explicit;
+      if (computedSelectionScope === "multi" && isResidentialStep2) {
+        const name = normalizeMunicipalityName(item.comune || item.name || item.label);
+        const matches = municipalityDensityLombardia.filter(([, label]) => normalizeMunicipalityName(label) === name);
+        // Mai scegliere un codice ambiguo.
+        if (matches.length === 1) return matches[0][0];
+      }
+      return item.label === "Milano" || item.name === "Milano" ? "015146" : null;
+    }).filter(Boolean);
     // Lista codici parziale (2026-11-14): la ricerca comuni non restituisce il
     // codice ISTAT, quindi con Milano + altri comuni partiva solo "015146" e il
     // backend restituiva soltanto Milano, perdendo gli altri comuni in quantita'
@@ -1577,7 +1599,7 @@ export function Step2({
     // altrimenti nessun filtro per codice (il frontend filtra per nome).
     if (codes.length > 0 && codes.length === sourceList.length) return Array.from(new Set(codes)).sort().join(",");
     return null;
-  }, [computedSelectionScope, selectedComuni, city]);
+  }, [computedSelectionScope, selectedComuni, city, isResidentialStep2]);
   const savedDistributionTargets = Array.isArray(data.distributionTargets) ? data.distributionTargets.filter(Boolean) : [];
   const shouldMigrateLegacyAllTarget = savedDistributionTargets.includes("all") && Boolean(data.activityType);
   const distributionTargetSelection = shouldMigrateLegacyAllTarget ? [data.activityType] : savedDistributionTargets.length > 0 ? savedDistributionTargets : [data.activityType].filter(Boolean);
@@ -5481,6 +5503,21 @@ export function Step2({
   const residualBlocksContinue = residualDecisionPending;
   // Gate della zona ATTIVA: D2D conserva il vincolo territoriale, H2H usa i
   // punti operativi (non il fabbisogno residenziale), Business usa i POI.
+  // Non permettere di confermare una campagna multi-comune con famiglie
+  // mancanti: le righe sintetiche a zero non sono dati territoriali validi.
+  const missingMultiComuneNames = isResidentialStep2 && computedSelectionScope === "multi"
+    ? selectedMunicipalitySummary.filter(item => {
+        const name = normalizeMunicipalityName(item.name);
+        const code = String(item.istat_code || "");
+        return !selZones.some(zone => {
+          if (!zone || zone.isFallback || !(Number(zone.families) > 0) || !(getZoneFullCoverageFlyers(zone) > 0)) return false;
+          const isNil = Boolean(zone.isNil || zone.territoryLevel === "nil" || zone.nilCode || zone.nil_code);
+          if (isNil) return name === "milano";
+          const zoneCode = String(zone.municipality_code || zone.comune_code || zone.istat_code || "");
+          return (code && zoneCode && code === zoneCode) || normalizeMunicipalityName(zone.name) === name;
+        });
+      }).map(item => item.name)
+    : [];
   const activeZoneQuoteReady = isBusinessStep2 ? activeZoneSelfReady && operationalSelectionReady && !gisLoading && !gisTimedOut : isMovementStep2 ? canContinueHandToHand({
     hasTerritory: Boolean(city),
     zoneReady: activeZoneSelfReady,
@@ -5492,7 +5529,7 @@ export function Step2({
     radiusKm,
     radiusCenter,
     loading: poiLoading
-  }) : !residualBlocksContinue && (residualDecisionMade || !step2ViewModel.ctaDisabled) && activeZoneSelfReady && operationalSelectionReady && (residualDecisionMade || coverageDecisionReady) && (residualDecisionMade || !coverageDecisionRequired || allocationStatus === "success");
+  }) : missingMultiComuneNames.length === 0 && !residualBlocksContinue && (residualDecisionMade || !step2ViewModel.ctaDisabled) && activeZoneSelfReady && operationalSelectionReady && (residualDecisionMade || coverageDecisionReady) && (residualDecisionMade || !coverageDecisionRequired || allocationStatus === "success");
   // FASE 1 MULTI-ZONE: ogni zona NON attiva deve essere stata validata con lo
   // stesso gate mentre era attiva (readyForQuote, scritto sotto). Con una sola
   // zona otherCampaignZones e' vuoto -> canContinueCalendar === gate di produzione.
@@ -5537,7 +5574,9 @@ export function Step2({
   }, [data.activeZoneId, localZoneId, analysisOwnedByActiveZone, activeZoneSnapshotKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const campaignZonesOverview = useMemo(() => summarizeCampaignZones(data.campaignZones), [data.campaignZones]);
   const step2ConfigReady = !isBusinessStep2 && canContinueCalendar && residualDecisionMade;
-  const continueLabel = activeZoneQuoteReady && multiZoneServiceUnsupported
+  const continueLabel = missingMultiComuneNames.length > 0
+    ? `Dati territoriali mancanti: ${missingMultiComuneNames.join(", ")}`
+    : activeZoneQuoteReady && multiZoneServiceUnsupported
     ? "Più zone disponibili solo per Door to Door"
     : activeZoneQuoteReady && blockingCampaignZone
     ? `Completa ${getCampaignZoneQuoteLabel(blockingCampaignZone, blockingCampaignZoneIndex)} per continuare`
