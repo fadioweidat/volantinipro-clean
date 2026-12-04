@@ -9,7 +9,7 @@ import { familiesShare, familiesShareOfTotal, familiesWeightedCoverage } from ".
 import { buildQuoteAssistantStep2Context } from "../../../ai/context/buildQuoteAssistantContext.js";
 import { ACTIVITY_TARGET_LABELS } from "../../../lib/step2/activityTargets.js";
 import { reverseGeocodeComune } from "../../../lib/step2/reverseComune.js";
-import { ADDRESS_INTENT_RE, detectSearchIntent, extractOfficialNilCode, getMunicipalityDedupKey, getVerifiedBusinessMetrics, getZoneVerdict, isAddressLikePlaceType, isGeocoderResultInMilanoComune, isNilLikePlaceType, logAddressVsMunicipalityDebug, looksLikeAddressResult, matchesRequestedCivic, normalizeCoverageDecision, normalizeMunicipalityName, normalizeTerritoryName } from "../../../lib/step2/addressIntent.js";
+import { ADDRESS_INTENT_RE, detectSearchIntent, extractOfficialNilCode, getMunicipalityDedupKey, getVerifiedBusinessMetrics, getZoneVerdict, isAddressLikePlaceType, isGeocoderResultInMilanoComune, isNilLikePlaceType, logAddressVsMunicipalityDebug, looksLikeAddressResult, matchesRequestedCivic, normalizeCoverageDecision, normalizeMunicipalityName, normalizeTerritoryName, requestedCivicNumber, buildExplicitNominatimParams, hasExplicitCivicComponents } from "../../../lib/step2/addressIntent.js";
 import { apiToZones, canonicalZoneId, capToZone, getZoneCoords, haversineKm, pickRealComuneGeometry, resolveMultiComuneAnalysisRadius } from "../../../lib/step2/zoneGeoHelpers.js";
 import { resolveZoneAutoSelection } from "../../../lib/step2/zoneSelection.js";
 import { rankNilSearchResults } from "../../../lib/step2/milanoNilView.js";
@@ -299,6 +299,7 @@ export function Step2({
   const nominatimLastSubmitRef = useRef(0);
   const nominatimRequestRunningRef = useRef(false);
   const currentGeocodeSearchRef = useRef("");
+  const explicitGeocodeRevisionRef = useRef(0);
   const currentGeocodeZoneRef = useRef(data.activeZoneId || null);
   const [manualPinMode, setManualPinMode] = useState(false);
   const [allocationMode, setAllocationMode] = useState(data.allocationMode || "auto");
@@ -327,21 +328,27 @@ export function Step2({
     }
     nominatimLastSubmitRef.current = Date.now();
     nominatimRequestRunningRef.current = true;
+    // Invalidate any already scheduled autocomplete for this search.
+    ++explicitGeocodeRevisionRef.current;
     setAddressSearchError('Ricerca puntuale in corso…');
     try {
-      const response = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(submitted)}&countrycodes=it&accept-language=it&format=json&addressdetails=1&limit=5`);
+      const params = buildExplicitNominatimParams(submitted);
+      const response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`);
       if (!response.ok) throw new Error(`Nominatim ${response.status}`);
       const rows = await response.json();
       const intent = detectSearchIntent(submitted);
       const results = rows.map(f => {
         const type = f.addresstype || f.type || f.class || null;
+        if (intent.intent === 'address' && hasExplicitCivicComponents(f)) {
+          return { ...normalizeNominatimGeocodeResult(f, { addressLike: true }), placeType: 'address', source: 'nominatim' };
+        }
         return (intent.intent === 'address' && isAddressLikePlaceType(type))
           ? normalizeNominatimGeocodeResult(f, { addressLike: true })
           : normalizeLocationResult(f, 'nominatim');
       }).filter(Boolean);
       if (currentGeocodeSearchRef.current.trim() !== submitted || currentGeocodeZoneRef.current !== submittedZoneId) return;
       setGeocodeSuggestions(rankLocationResults(results, submitted));
-      setAddressSearchError(results.some(result => matchesRequestedCivic(submitted, result))
+      setAddressSearchError(results.some(result => matchesRequestedCivic(submitted, result) && (intent.parentComune !== 'Milano' || isGeocoderResultInMilanoComune(result)))
         ? ''
         : 'Nessun civico esatto verificato. Un quartiere o una via senza numero non sono un indirizzo preciso.');
       setDropOpen(true);
@@ -2184,6 +2191,8 @@ export function Step2({
     // A request already in flight must not populate another PV after a switch
     // or deletion. Clearing the debounce timer alone cannot cancel its response.
     let cancelled = false;
+    const explicitRevision = explicitGeocodeRevisionRef.current;
+    const autocompleteCurrent = () => !cancelled && explicitRevision === explicitGeocodeRevisionRef.current;
     const t = setTimeout(async () => {
       if (searchMode === "cap") {
         const trimmed = (search || "").trim();
@@ -2229,17 +2238,19 @@ export function Step2({
       // "via como" diventa Cormano/Como — la causa esatta del bug.
       const searchIntent = detectSearchIntent(search);
       const pointSearchIntent = searchMode === "address" && isMovementStep2;
+      if (!autocompleteCurrent()) return;
       const mapboxToken = import.meta.env.VITE_MAPBOX_TOKEN;
       if (mapboxToken) {
         try {
-          const mapboxTypes = searchIntent.intent === "address" || pointSearchIntent ? "address,poi,place,locality,neighborhood" : "place,locality,neighborhood";
+          const mapboxTypes = requestedCivicNumber(search) ? "address" : searchIntent.intent === "address" || pointSearchIntent ? "address,place,locality,neighborhood" : "place,locality,neighborhood";
           // G (16014bc): contesto "Italia" aggiunto solo alla richiesta Mapbox
           // per gli indirizzi, non al campo del visitatore.
           const mapboxQuery = searchIntent.intent === "address" && !/\bitalia\b/i.test(search)
             ? `${search.trim().replace(/,\s*$/, "")}, Italia` : search;
           const r = await fetch(`https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(mapboxQuery)}.json?access_token=${mapboxToken}&country=IT&types=${mapboxTypes}&language=it&limit=8`);
+          if (!r.ok) throw new Error(`Mapbox ${r.status}`);
           const d = await r.json();
-          if (cancelled) return;
+          if (!autocompleteCurrent()) return;
           if (d.features?.length) {
             // placeType conservato per la validazione tab Comune (vedi
             // NIL_LIKE_PLACE_TYPES): "neighborhood" per Brera/Duomo/ecc. NON
@@ -2282,7 +2293,7 @@ export function Step2({
               }
               return normalizeLocationResult(f, "mapbox");
             }).filter(Boolean);
-            if (cancelled) return;
+            if (!autocompleteCurrent()) return;
             setGeocodeSuggestions(rankLocationResults(mapboxSuggestions, search));
             return;
           }
@@ -2290,7 +2301,7 @@ export function Step2({
       }
       // Mapbox absent/blocked: present explicit search instead of querying
       // the public Nominatim endpoint on every keystroke.
-      if (!cancelled) setGeocodeSuggestions([]);
+      if (autocompleteCurrent()) setGeocodeSuggestions([]);
     }, 350);
     return () => { cancelled = true; clearTimeout(t); };
   }, [search, searchMode, isMovementStep2, data.activeZoneId]);
