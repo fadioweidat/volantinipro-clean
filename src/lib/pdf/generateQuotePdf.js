@@ -471,9 +471,11 @@ function tableColumnWidths(count, widths) {
   return given.map(v => (v * total) / sum);
 }
 
-function table(w, headers, rows, widths, lead = null) {
+function table(w, headers, rows, widths, lead = null, tail = null) {
   if (!rows.length) {
-    if (lead) { w.ensure(lead.height); lead.draw(w); }
+    w.ensure((lead?.height || 0) + (tail?.height || 0));
+    if (lead) lead.draw(w);
+    if (tail) tail.draw(w);
     return;
   }
   const x0 = PAGE.margin;
@@ -493,14 +495,20 @@ function table(w, headers, rows, widths, lead = null) {
   };
   const bodyLines = rows.map(row => row.map((cell, i) => wrapToWidth(safe(cell) || "-", cols[i] - TABLE_PAD_X * 2, BODY, "F1")));
   const rowHeight = lines => Math.max(24, PAD_Y * 2 + Math.max(...lines.map(l => l.length)) * BODY_LH);
-  // Keep the PV identity block with its table header AND first data row.
-  w.ensure(headerH + rowHeight(bodyLines[0]) + 8 + (lead?.height || 0));
+  // Keep the complete economic section together when it fits on one page.
+  // For a long table, reserve the final row and fiscal summary together.
+  const usableHeight = PAGE.h - PAGE.margin * 2 - 36;
+  const fullHeight = (lead?.height || 0) + headerH + bodyLines.reduce((sum, lines) => sum + rowHeight(lines), 0) + 10 + (tail?.height || 0);
+  const firstHeight = (lead?.height || 0) + headerH + rowHeight(bodyLines[0]) + 8 + (bodyLines.length === 1 && tail ? tail.height + 10 : 0);
+  w.ensure(tail && fullHeight <= usableHeight ? fullHeight : firstHeight);
   if (lead) lead.draw(w);
   drawHeader();
-  bodyLines.forEach(lines => {
+  bodyLines.forEach((lines, index) => {
     const h = rowHeight(lines);
-    if (w.y - h < PAGE.margin + 36) {
+    const reserve = index === bodyLines.length - 1 && tail ? tail.height + 10 : 0;
+    if (w.y - h - reserve < PAGE.margin + 36) {
       w.ensure(PAGE.h); // nuova pagina
+      if (lead?.continuation) lead.continuation(w);
       drawHeader();
     }
     w.rect(x0, w.y - h, total, h, null, COLORS.line);
@@ -512,6 +520,7 @@ function table(w, headers, rows, widths, lead = null) {
     w.move(h);
   });
   w.move(10);
+  if (tail) tail.draw(w);
 }
 
 // Full measured lines, no four-line KV truncation for addresses.
@@ -524,7 +533,11 @@ function pvTableLead(pv) {
     ...wrapToWidth(`${formatNumberIT(pv.quantity)} volantini, ${formatNumberIT(pv.families)} famiglie uniche, distribuzione ${formatCurrencyIT(pv.distributionPrice)}.`, width, 9, "F1").map(text => ({text, size:9, font:"F1"})),
   ];
   const blockH = 18 + lines.length * 13;
-  return {height:blockH + 8, draw(w) {
+  return {height:blockH + 8, continuation(w) {
+    const continued = wrapToWidth(`${safe(pv.name) || "Punto vendita"} - continua`, width, 10, "F2");
+    continued.forEach(line => { w.text(line, PAGE.margin + 10, 10, COLORS.ink, "F2"); w.move(13); });
+    w.move(7);
+  }, draw(w) {
     w.rect(PAGE.margin, w.y - blockH, PAGE.w - PAGE.margin * 2, blockH, "1 0.97 0.93", "0.99 0.73 0.45");
     lines.forEach((line, i) => w.textAt(line.text, PAGE.margin + 10, w.y - 12 - i * 13, line.size, COLORS.ink, line.font));
     w.move(blockH + 8);
@@ -668,7 +681,34 @@ function renderPdf(model) {
     paragraph(w, "Smart Pairing non disponibile per questa configurazione.");
   }
 
-  section(w, "6. Preventivo e costo", model.statusKey === "submitted" || model.statusKey === "confirmed" ? "Calcolo economico del preventivo confermato" : "Calcolo economico stimato");
+  const economicLead = { height: 60, draw(w) {
+    section(w, "6. Preventivo e costo", model.statusKey === "submitted" || model.statusKey === "confirmed" ? "Calcolo economico del preventivo confermato" : "Calcolo economico stimato");
+  }, continuation(w) {
+    w.text("6. Preventivo e costo - continua", PAGE.margin, 12, COLORS.ink, "F2");
+    w.move(20);
+  }};
+  const vat = model.pricing.vatSummary;
+  const validVat = vat && [vat.net, vat.ratePct, vat.vatAmount, vat.gross].every(Number.isFinite);
+  const economicTail = { height: validVat ? 92 : 54, draw(w) {
+  if (validVat) {
+    // All tax values come from the SAME Step 4 summary; keep them together.
+    w.rect(PAGE.margin, w.y - 78, PAGE.w - PAGE.margin * 2, 78, "1 0.97 0.93", "0.99 0.73 0.45");
+    const fiscalRows = [["Imponibile (IVA esclusa)", vat.net], [`IVA ${formatNumberIT(vat.ratePct)}%`, vat.vatAmount], ["Totale IVA inclusa", vat.gross]];
+    fiscalRows.forEach(([label, amount], i) => {
+      const size = i === 2 ? 14 : 11;
+      const font = i === 2 ? "F2" : "F1";
+      const value = formatCurrencyIT(amount);
+      w.textAt(label, PAGE.margin + 12, w.y - 18 - 24 * i, size, COLORS.ink, font);
+      w.textAt(value, PAGE.w - PAGE.margin - 12 - textWidth(value, size, font), w.y - 18 - 24 * i, size, i === 2 ? COLORS.orange : COLORS.ink, font);
+    });
+    w.move(92);
+  } else {
+    w.rect(PAGE.margin, w.y - 40, PAGE.w - PAGE.margin * 2, 40, "1 0.97 0.93", "0.99 0.73 0.45");
+    w.textAt("Totale complessivo", PAGE.margin + 12, w.y - 25, 12, COLORS.ink, "F2");
+    w.textAt(formatCurrencyIT(model.pricing.grandTotal ?? model.pricing.total), PAGE.w - PAGE.margin - 120, w.y - 25, 16, COLORS.orange, "F2");
+    w.move(54);
+  }
+  }};
   table(w, ["Voce", "Quantit\u00e0", "Prezzo unitario", "Totale"], [...model.pricing.lines.map(l => [
       l.label,
       l.quantityLabel || (l.quantity ? `${formatNumberIT(l.quantity)} volantini` : "-"),
@@ -688,28 +728,7 @@ function renderPdf(model) {
       model.pricing.graphicLine.label || "Grafica", "-", "-",
       formatCurrencyIT(model.pricing.graphicLine.amount),
     ]] : []),
-  ], [210, 115, 105, 80]);
-  const vat = model.pricing.vatSummary;
-  if (vat && [vat.net, vat.ratePct, vat.vatAmount, vat.gross].every(Number.isFinite)) {
-    // All tax values come from the SAME Step 4 summary; keep them together.
-    w.ensure(92);
-    w.rect(PAGE.margin, w.y - 78, PAGE.w - PAGE.margin * 2, 78, "1 0.97 0.93", "0.99 0.73 0.45");
-    const fiscalRows = [["Imponibile (IVA esclusa)", vat.net], [`IVA ${formatNumberIT(vat.ratePct)}%`, vat.vatAmount], ["Totale IVA inclusa", vat.gross]];
-    fiscalRows.forEach(([label, amount], i) => {
-      const size = i === 2 ? 14 : 11;
-      const font = i === 2 ? "F2" : "F1";
-      const value = formatCurrencyIT(amount);
-      w.textAt(label, PAGE.margin + 12, w.y - 18 - 24 * i, size, COLORS.ink, font);
-      w.textAt(value, PAGE.w - PAGE.margin - 12 - textWidth(value, size, font), w.y - 18 - 24 * i, size, i === 2 ? COLORS.orange : COLORS.ink, font);
-    });
-    w.move(92);
-  } else {
-    w.ensure(54);
-    w.rect(PAGE.margin, w.y - 40, PAGE.w - PAGE.margin * 2, 40, "1 0.97 0.93", "0.99 0.73 0.45");
-    w.textAt("Totale complessivo", PAGE.margin + 12, w.y - 25, 12, COLORS.ink, "F2");
-    w.textAt(formatCurrencyIT(model.pricing.grandTotal ?? model.pricing.total), PAGE.w - PAGE.margin - 120, w.y - 25, 16, COLORS.orange, "F2");
-    w.move(54);
-  }
+  ], [210, 115, 105, 80], economicLead, economicTail);
   // Note di prezzo (es. Hand to Hand: volantini stimati, spostamento fuori Milano senza importo).
   (model.pricing.notes || []).forEach((note) => paragraph(w, note));
   if (model.pricing.printingLine?.inTotal) {

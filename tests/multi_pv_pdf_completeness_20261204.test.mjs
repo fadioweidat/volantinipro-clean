@@ -47,7 +47,7 @@ for(const [index,count] of [2,5,10].entries()) test('PDF '+count+' PV: full iden
   assert.ok(all.includes('Hinterland denso'));
   assert.ok(!all.includes('Superficie coperta'));
   assert.ok(!all.includes('Raggio analisi'));
-  assert.ok(pages.some(p=>p.includes('Imponibile \\(IVA esclusa\\)')&&p.includes('IVA 22%')&&p.includes('Totale IVA inclusa')));
+  assert.ok(pages.some(p=>p.includes('6. Preventivo e costo') && p.includes('Distribuzione') && p.includes('Imponibile \\(IVA esclusa\\)')&&p.includes('IVA 22%')&&p.includes('Totale IVA inclusa')));
   const vat=buildQuoteVatSummary(net);
   const fmt=n=>'€'+n.toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2});
   for (const n of [vat.net,vat.vatAmount,vat.gross]) assert.ok(all.includes(fmt(n)),fmt(n));
@@ -62,4 +62,25 @@ test('Step4 explicitly avoids active-PV area and shares VAT with PDF', () => {
   const p=readFileSync(new URL('../src/lib/step2/multiPvTerritoryPlan.js',import.meta.url),'utf8');
   assert.match(p,/location: pv\.source\?\.selectedSearchPoint\?\.label \|\| pv\.location/);
   assert.match(p,/radiusKm: pv\.radiusKm \?\? null/);
+});
+
+test('long tables repeat PV identity and keep final economic row with fiscal totals', () => {
+  const net=731.97;
+  const bytes=generateQuotePdfBytes({service:'Door to Door',generatedAt:'2026-12-04T12:00:00Z',
+    campaign:{quantity:20000},area:{mainArea:'Milano'},
+    pointOfSaleBreakdown:{method:'Stima raster',totalFamilies:10000,rows:[
+      {name:'Punto vendita 1',location:'Via Sede Test 101, Milano',radiusKm:3,quantity:20000,families:10000,distributionPrice:net,
+       municipalities:Array.from({length:80},(_,i)=>({name:'Comune lungo '+i,families:125,quantity:250,tier:'MILANO_CORE',ratePerThousand:35,price:8.75}))}
+    ]},
+    pricing:{lines:Array.from({length:80},(_,i)=>({label:'Voce economica '+i,quantity:100,total:1})),grandTotal:net,vatSummary:buildQuoteVatSummary(net)}
+  });
+  const pages=decode(bytes).split(/\bstream\r?\n/).slice(1).map(s=>strings(s.split('endstream')[0]));
+  const pvPages=pages.filter(p=>p.includes('Comune lungo'));
+  assert.ok(pvPages.length>1);
+  for(const p of pvPages.slice(1)) assert.ok(p.includes('Punto vendita 1 - continua'));
+  const economicPages=pages.filter(p=>p.includes('Voce economica'));
+  assert.ok(economicPages.length>1);
+  for(const p of economicPages.slice(1)) assert.ok(p.includes('6. Preventivo e costo - continua'));
+  assert.ok(economicPages.at(-1).includes('Voce economica 79') && economicPages.at(-1).includes('Totale IVA inclusa'));
+  assert.equal(pages.filter(p=>p.includes('Totale IVA inclusa')).length,1);
 });
