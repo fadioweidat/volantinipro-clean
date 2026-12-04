@@ -407,7 +407,7 @@ export default function QuickQuotePage({ onStart, onContact, data }) {
     && acceptedBusinessEstimate != null
     && businessEstimate?.estimatedMaterials != null
     && businessEstimate.estimatedMaterials !== acceptedBusinessEstimate;
-  const showShortfall = service === "d2d" && recommendedQty != null && qty != null && qty < recommendedQty && !quantityAcknowledged;
+  const showShortfall = service === "d2d" && recommendedQty != null && qty != null && qty > 0 && qty < recommendedQty && !quantityAcknowledged;
   const showSurplus = service === "d2d" && recommendedQty != null && qty != null && qty >= recommendedQty;
   const coveragePctAtCurrentQty = campaign.estimatedCoverage;
 
@@ -530,24 +530,26 @@ export default function QuickQuotePage({ onStart, onContact, data }) {
     ? `Data: ${customDate}`
     : (TIMING_OPTIONS.find((t) => t.id === timing)?.label || "Appena possibile");
 
+  // Validazione condivisa tra stato UI e invio: il prezzo resta indipendente dai recapiti.
+  const errors = {};
+  const nomeTrimmed = clientForm.nome.trim();
+  if (!nomeTrimmed || nomeTrimmed.length < 2) {
+    errors.nome = "Inserisci il tuo nome e cognome (almeno 2 caratteri)";
+  }
+  const emailTrimmed = clientForm.email.trim().toLowerCase();
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!emailTrimmed || !EMAIL_RE.test(emailTrimmed)) {
+    errors.email = "Inserisci un indirizzo email valido";
+  }
+  const telefonoTrimmed = clientForm.telefono.trim();
+  if (telefonoTrimmed && telefonoTrimmed.replace(/\D/g, "").length < 6) {
+    errors.telefono = "Inserisci un numero di telefono valido (almeno 6 cifre)";
+  }
+  const contactsValid = Object.keys(errors).length === 0;
+  const canSubmit = canPrice && contactsValid && submitState !== "submitting";
+
   const handleRequestQuote = async () => {
     if (!canPrice || submitState === "submitting" || submitState === "success") return;
-
-    // Validazione recapiti cliente
-    const errors = {};
-    const nomeTrimmed = clientForm.nome.trim();
-    if (!nomeTrimmed || nomeTrimmed.length < 2) {
-      errors.nome = "Inserisci il tuo nome e cognome (almeno 2 caratteri)";
-    }
-    const emailTrimmed = clientForm.email.trim().toLowerCase();
-    const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailTrimmed || !EMAIL_RE.test(emailTrimmed)) {
-      errors.email = "Inserisci un indirizzo email valido";
-    }
-    const telefonoTrimmed = clientForm.telefono.trim();
-    if (telefonoTrimmed && telefonoTrimmed.replace(/\D/g, "").length < 6) {
-      errors.telefono = "Inserisci un numero di telefono valido (almeno 6 cifre)";
-    }
 
     if (Object.keys(errors).length > 0) {
       setClientErrors(errors);
@@ -1102,7 +1104,7 @@ export default function QuickQuotePage({ onStart, onContact, data }) {
                 <div style={{ marginTop: 12, padding: "12px 14px", borderRadius: 10, background: "rgba(46,204,138,.08)", border: "1px solid rgba(46,204,138,.3)" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
                     <span style={{ fontFamily: F.sans, fontSize: 12.5, fontWeight: 800, color: C.green }}>
-                      Fabbisogno stimato: {n(recommendedQty)} volantini
+                      Stima per copertura completa: {n(recommendedQty)} volantini
                       {formatOperationalMarginNote(campaign.operationalMarginPct) && (
                         <span style={{ display: "block", marginTop: 2, fontSize: 11.5, fontWeight: 600, color: "rgba(255,255,255,.78)" }}>
                           {formatOperationalMarginNote(campaign.operationalMarginPct)}
@@ -1110,7 +1112,7 @@ export default function QuickQuotePage({ onStart, onContact, data }) {
                       )}
                     </span>
                     <span style={{ fontFamily: F.sans, fontSize: 11.5, color: "rgba(255,255,255,.7)" }}>
-                      Copertura: {qty == null ? "100%" : `${coveragePctAtCurrentQty}%`}
+                      Copertura stimata dell’intera area: {qty == null ? "100%" : `${coveragePctAtCurrentQty}%`}
                     </span>
                   </div>
                   <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
@@ -1182,7 +1184,7 @@ export default function QuickQuotePage({ onStart, onContact, data }) {
             <div style={{ marginBottom: 24, paddingTop: 16, borderTop: "1px solid rgba(255,255,255,.06)" }}>
               <FieldLabel>3. Quantità volantini</FieldLabel>
               <div style={{ fontFamily: F.sans, fontSize: 12, color: "rgba(255,255,255,.5)", marginBottom: 10 }}>
-                Con Automatica calcoliamo la quantità consigliata usando i dati territoriali reali.
+                {service === "d2d" ? "Scegli una quantità per una distribuzione mirata, oppure usa Automatica per la copertura completa stimata." : "Con Automatica calcoliamo la quantità consigliata usando i dati territoriali reali."}
               </div>
               <div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginBottom: 10 }}>
                 {service !== "h2h" && (
@@ -1206,7 +1208,7 @@ export default function QuickQuotePage({ onStart, onContact, data }) {
                   >
                     {service === "b2b"
                       ? (recommendedQty != null ? `Usa ${n(recommendedQty)} copie` : "Automatica (consigliata)")
-                      : "Automatica (consigliata)"}
+                      : service === "d2d" ? "Automatica (copertura completa)" : "Automatica (consigliata)"}
                   </button>
                 )}
                 {[5000, 10000, 25000, 50000, 100000].map((value) => (
@@ -1238,24 +1240,27 @@ export default function QuickQuotePage({ onStart, onContact, data }) {
                 <div style={{ position: "absolute", right: 14, top: 12, fontFamily: F.sans, fontSize: 12, color: "rgba(255,255,255,.4)" }}>pz.</div>
               </div>
 
-              {/* Warning Shortfall D2D */}
+              {/* Informazione neutra: la quantità scelta non è un errore. */}
               {showShortfall && (
-                <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 8, background: `${C.yellow}14`, border: `1px solid ${C.yellow}55` }}>
-                  <div style={{ fontFamily: F.sans, fontSize: 12, fontWeight: 700, color: C.yellow, marginBottom: 4 }}>
-                    Quantità inferiore al fabbisogno stimato ({n(recommendedQty)} pz) · Copertura: {coveragePctAtCurrentQty}%
+                <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 8, background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.14)" }}>
+                  <div style={{ fontFamily: F.sans, fontSize: 12, fontWeight: 700, color: C.white, marginBottom: 4 }}>
+                    Distribuzione mirata: {n(qty)} volantini
                   </div>
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
-                    <button
-                      type="button" onClick={() => setQty(recommendedQty)}
-                      style={{ padding: "6px 10px", borderRadius: 6, border: "none", background: C.yellow, color: C.navyDeep, fontFamily: F.sans, fontSize: 11, fontWeight: 800, cursor: "pointer" }}
-                    >
-                      Aumenta a {n(recommendedQty)}
-                    </button>
+                  <p style={{ margin: "4px 0 8px", fontFamily: F.sans, fontSize: 12, lineHeight: 1.5, color: "rgba(255,255,255,.75)" }}>
+                    La quantità selezionata può essere distribuita in una parte dell’area. Non è necessario coprire tutto il comune.
+                  </p>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                     <button
                       type="button" onClick={() => setQuantityAcknowledged(true)}
-                      style={{ padding: "6px 10px", borderRadius: 6, border: "1px solid rgba(255,255,255,.2)", background: "transparent", color: "rgba(255,255,255,.7)", fontFamily: F.sans, fontSize: 11, fontWeight: 700, cursor: "pointer" }}
+                      style={{ padding: "6px 10px", borderRadius: 6, border: "1px solid rgba(255,255,255,.2)", background: "transparent", color: C.white, fontFamily: F.sans, fontSize: 11, fontWeight: 700, cursor: "pointer" }}
                     >
                       Mantieni {n(qty)}
+                    </button>
+                    <button
+                      type="button" onClick={goToGuidedPath}
+                      style={{ padding: "6px 10px", borderRadius: 6, border: "1px solid rgba(255,255,255,.2)", background: "transparent", color: C.white, fontFamily: F.sans, fontSize: 11, fontWeight: 700, cursor: "pointer" }}
+                    >
+                      Seleziona le zone sulla mappa
                     </button>
                   </div>
                 </div>
@@ -1490,8 +1495,8 @@ export default function QuickQuotePage({ onStart, onContact, data }) {
               <div style={{ fontFamily: F.sans, fontSize: 11, fontWeight: 800, letterSpacing: ".1em", textTransform: "uppercase", color: "rgba(255,255,255,.45)" }}>
                 Riepilogo preventivo
               </div>
-              <span style={{ padding: "2px 7px", borderRadius: 4, background: canPrice ? "rgba(34,197,94,.15)" : "rgba(234,179,8,.15)", color: canPrice ? C.green : C.yellow, fontFamily: F.sans, fontSize: 10, fontWeight: 800 }}>
-                {canPrice ? "Pronto" : "Incompleto"}
+              <span style={{ padding: "2px 7px", borderRadius: 4, background: canPrice && contactsValid ? "rgba(34,197,94,.15)" : "rgba(234,179,8,.15)", color: canPrice && contactsValid ? C.green : C.yellow, fontFamily: F.sans, fontSize: 10, fontWeight: 800 }}>
+                {!canPrice ? "Incompleto" : contactsValid ? "Pronto per l’invio" : "Recapiti da completare"}
               </span>
             </div>
 
@@ -1606,21 +1611,22 @@ export default function QuickQuotePage({ onStart, onContact, data }) {
             <button
               type="button"
               onClick={handleRequestQuote}
-              disabled={!canPrice || submitState === "submitting"}
+              disabled={!canSubmit}
               style={{
                 width: "100%", padding: "14px", borderRadius: 10, border: "none",
-                background: canPrice && submitState !== "submitting" ? C.orange : "rgba(255,255,255,.08)",
-                color: canPrice && submitState !== "submitting" ? C.white : "rgba(255,255,255,.35)",
+                background: canSubmit ? C.orange : "rgba(255,255,255,.08)",
+                color: canSubmit ? C.white : "rgba(255,255,255,.35)",
                 fontFamily: F.sans, fontSize: 14, fontWeight: 800,
-                cursor: canPrice && submitState !== "submitting" ? "pointer" : "not-allowed", marginBottom: 10,
-                boxShadow: canPrice && submitState !== "submitting" ? "0 8px 20px rgba(232,87,26,.3)" : "none",
+                cursor: canSubmit ? "pointer" : "not-allowed", marginBottom: 10,
+                boxShadow: canSubmit ? "0 8px 20px rgba(232,87,26,.3)" : "none",
                 transition: "all .15s ease",
               }}
             >
-              {submitState === "submitting" ? "Invio in corso…" : canPrice ? "Ricevi il preventivo" : "Completa i dati"}
+              {submitState === "submitting" ? "Invio in corso…" : !canPrice ? "Completa i dati" : contactsValid ? "Ricevi il preventivo" : "Completa i recapiti"}
             </button>
 
             <div style={{ fontFamily: F.sans, fontSize: 10, color: "rgba(255,255,255,.35)", lineHeight: 1.45, marginBottom: 16 }}>
+              {canPrice && !contactsValid && <p role="status" style={{ margin: "0 0 8px", fontSize: 12, color: "rgba(255,255,255,.75)" }}>Inserisci nome ed email validi e, se indicato, un numero di telefono valido per ricevere il preventivo.</p>}
               Stima indicativa. Il preventivo definitivo viene confermato dopo l’analisi completa dell’area.
             </div>
 
