@@ -14,6 +14,7 @@ import { pricesPageContent } from "../src/lib/seo/pricesPageContent.js";
 import { SEO_ROUTES, getRouteMetadata } from "../src/lib/seo/routePolicy.js";
 import { CITY_SLUGS, SERVED_ZONE_GROUPS, cityPath, seoLandingPageForPath } from "../src/lib/seo/seoLandingRoutes.js";
 import { resolveAppRoute } from "../src/app/routeResolution.js";
+import { BOOTSTRAP_RUNTIME_CSS } from "../src/layouts/public/bootstrapLayoutCss.js";
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
@@ -174,6 +175,6 @@ test("2026-10-28: footer without placeholder links, sans titles, no isolated Hom
 });
 
 test("footer grid has room for 3 link columns (Prodotto, Azienda, Legale) in both CSS sources, zones in their own row", () => {
-  assert.match(read("src/layouts/public/Bootstrap.jsx"), /\.footer-grid\{display:grid;grid-template-columns:1\.35fr repeat\(3,1fr\);gap:40px\}/);
+  assert.match(BOOTSTRAP_RUNTIME_CSS, /\.footer-grid\{display:grid;grid-template-columns:1\.35fr repeat\(3,1fr\);gap:40px\}/);
   assert.match(read("src/styles/app.css"), /\.footer-grid \{\n  display: grid;\n  grid-template-columns: 1\.35fr repeat\(3, 1fr\);/);
 });
