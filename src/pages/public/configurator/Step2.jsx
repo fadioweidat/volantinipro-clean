@@ -10,7 +10,7 @@ import { buildQuoteAssistantStep2Context } from "../../../ai/context/buildQuoteA
 import { ACTIVITY_TARGET_LABELS } from "../../../lib/step2/activityTargets.js";
 import { reverseGeocodeComune } from "../../../lib/step2/reverseComune.js";
 import { ADDRESS_INTENT_RE, detectSearchIntent, extractOfficialNilCode, getMunicipalityDedupKey, getVerifiedBusinessMetrics, getZoneVerdict, isAddressLikePlaceType, isGeocoderResultInMilanoComune, isNilLikePlaceType, logAddressVsMunicipalityDebug, looksLikeAddressResult, matchesRequestedCivic, normalizeCoverageDecision, normalizeMunicipalityName, normalizeTerritoryName } from "../../../lib/step2/addressIntent.js";
-import { apiToZones, canonicalZoneId, capToZone, getZoneCoords, haversineKm, pickRealComuneGeometry } from "../../../lib/step2/zoneGeoHelpers.js";
+import { apiToZones, canonicalZoneId, capToZone, getZoneCoords, haversineKm, pickRealComuneGeometry, resolveMultiComuneAnalysisRadius } from "../../../lib/step2/zoneGeoHelpers.js";
 import { resolveZoneAutoSelection } from "../../../lib/step2/zoneSelection.js";
 import { rankNilSearchResults } from "../../../lib/step2/milanoNilView.js";
 import { MilanoNilSearch } from "./step2/MilanoNilSearch.jsx";
@@ -1538,18 +1538,7 @@ export function Step2({
   // dal centroide del comune scelto (soglia più ampia con più comuni scelti
   // manualmente). Diverso da `radiusKm` (sopra), che è solo per la UI e resta
   // null in modalità Comune perché lì non va mostrato alcun raggio.
-  // Multi-comune: il raggio tecnico deve raggiungere anche i comuni distanti.
-  // Limite conservativo per evitare query geografiche illimitate: se non
-  // restituisce tutti i comuni, il gate sotto impedisce il preventivo parziale.
-  const multiComuneQueryRadius = useMemo(() => {
-    if (!isResidentialStep2 || !isComuneMode || selectedMunicipalityItems.length < 2) return 25;
-    const validCoord = (v) => v == null || v === "" ? NaN : Number(v);
-    const distances = selectedMunicipalityItems.map(item => haversineKm(
-      validCoord(city?.lat), validCoord(city?.lng), validCoord(item?.lat), validCoord(item?.lng)
-    )).filter(Number.isFinite);
-    return Math.max(25, Math.min(50, Math.ceil(Math.max(0, ...distances) + 15)));
-  }, [isResidentialStep2, isComuneMode, selectedMunicipalityItems, city?.lat, city?.lng]);
-  const effectiveRadiusKm = isComuneMode ? selectedComuni && selectedComuni.length > 1 ? Math.max(multiComuneQueryRadius, numericRadiusKm)
+  const effectiveRadiusKm = isComuneMode ? selectedComuni && selectedComuni.length > 1 ? Math.max(25, numericRadiusKm)
   // Milano comune completo (analisi NIL): il clamp 3-8km sweepava solo le
   // NIL intorno al centroide (di fatto DUOMO e poco altro) — servono ~15km
   // dal centroide per coprire l'intero territorio comunale e recuperare
@@ -1603,10 +1592,18 @@ export function Step2({
   const savedDistributionTargets = Array.isArray(data.distributionTargets) ? data.distributionTargets.filter(Boolean) : [];
   const shouldMigrateLegacyAllTarget = savedDistributionTargets.includes("all") && Boolean(data.activityType);
   const distributionTargetSelection = shouldMigrateLegacyAllTarget ? [data.activityType] : savedDistributionTargets.length > 0 ? savedDistributionTargets : [data.activityType].filter(Boolean);
+  // Solo la richiesta demografica D2D usa il raggio adattivo. POI, settori,
+  // civici, trasporti e raggio scelto dall'utente conservano i valori precedenti.
+  const territorialAnalysisRadiusKm = resolveMultiComuneAnalysisRadius({
+    enabled: isResidentialStep2 && computedSelectionScope === "multi",
+    baseRadiusKm: effectiveRadiusKm,
+    center: city,
+    municipalities: selectedMunicipalityItems,
+  });
   const analysisParams = useMemo(() => ({
     lat: queryCenterLat,
     lng: queryCenterLng,
-    radiusKm: effectiveRadiusKm,
+    radiusKm: territorialAnalysisRadiusKm,
     serviceType: svcType,
     municipality: selectedMunicipality,
     analysisLevel: requestedAnalysisLevel,
@@ -1615,7 +1612,7 @@ export function Step2({
     selectionScope: computedSelectionScope,
     selectedMunicipalityCodes: selectedMunicipalityCodes,
     targetSelection: distributionTargetSelection
-  }), [queryCenterLat, queryCenterLng, effectiveRadiusKm, svcType, selectedMunicipality, requestedAnalysisLevel, quantityForAnalysis, analysisScope, computedSelectionScope, selectedMunicipalityCodes, distributionTargetSelection]);
+  }), [queryCenterLat, queryCenterLng, territorialAnalysisRadiusKm, svcType, selectedMunicipality, requestedAnalysisLevel, quantityForAnalysis, analysisScope, computedSelectionScope, selectedMunicipalityCodes, distributionTargetSelection]);
   const {
     data: rawApiData,
     dataKey: analysisDataKey,

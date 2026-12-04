@@ -278,3 +278,14 @@ export function haversineKm(lat1, lng1, lat2, lng2) {
   const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLng / 2) ** 2;
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
+
+// Extend only the D2D whole-municipality lookup, never the displayed/POI radius.
+// Bounded sweep is a mitigation; callers must reject missing municipalities.
+export function resolveMultiComuneAnalysisRadius({ enabled, baseRadiusKm, center, municipalities }) {
+  if (!enabled || !Array.isArray(municipalities) || municipalities.length < 2) return baseRadiusKm;
+  const coord = value => value == null || value === "" ? NaN : Number(value);
+  const distances = municipalities.map(item => haversineKm(
+    coord(center?.lat), coord(center?.lng), coord(item?.lat), coord(item?.lng)
+  )).filter(Number.isFinite);
+  return Math.max(baseRadiusKm, Math.min(50, Math.ceil(Math.max(0, ...distances) + 15)));
+}
