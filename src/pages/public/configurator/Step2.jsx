@@ -52,6 +52,7 @@ import { printTerritorialReportPdf } from "../../../lib/pdf/printTerritorialRepo
 import { PROMOTER_COUNT_OPTIONS, PROMOTER_SHIFT_DURATION_OPTIONS, PROMOTER_TIME_SLOT_OPTIONS } from "../../../lib/step1/step1OptionLists.js";
 import { QUOTE_PRICES } from "../../../lib/appConstants.js";
 import { S2_RADII } from "../../../lib/step2/s2Constants.js";
+import { buildMultiPvTerritoryPlan } from "../../../lib/step2/multiPvTerritoryPlan.js";
 import { Step1Icon } from "../../../components/Step1Icon.jsx";
 import { Step2Map } from "../../../components/Step2Map.jsx";
 import { Step2MapErrorBoundary } from "../../../components/Step2MapErrorBoundary.jsx";
@@ -292,6 +293,7 @@ export function Step2({
   const [coverageStrategy, setCoverageStrategy] = useState(data.coverageStrategy || null);
   // PV attivo "adesso": le operazioni asincrone (await) confrontano il PV di
   // partenza con questo prima di scrivere, per non toccare un altro PV.
+  const milanoSelectionRevisionRef = useRef(0);
   const activeZoneIdRef = useRef(data.activeZoneId);
   activeZoneIdRef.current = data.activeZoneId;
   const [geocodeSuggestions, setGeocodeSuggestions] = useState([]);
@@ -1427,6 +1429,7 @@ export function Step2({
   const handleDeleteZone = (zoneId, e) => {
     if (e) e.stopPropagation();
     if (data.campaignZones.length <= 1) return;
+    ++milanoSelectionRevisionRef.current;
     setData(prev => deleteAndActivatePointOfSale(prev, zoneId, { resolveCity: resolveCampaignZoneCity }) || prev);
   };
   const handleMoveZone = (idx, direction, e) => {
@@ -1446,6 +1449,7 @@ export function Step2({
     });
   };
   const handleAddZone = () => {
+    ++milanoSelectionRevisionRef.current;
     const newId = "zone_" + Date.now();
     const nextSvc = svcType || data.type || "d2d";
     const startQty = resolveNewZoneStartingQuantity(data);
@@ -3372,6 +3376,7 @@ export function Step2({
   // il comune resta Milano (comune completo), ma il punto cercato diventa il
   // centro preferito della modalità Raggio (radiusCenterSource = "address").
   function startManualPinSelection() {
+    ++milanoSelectionRevisionRef.current;
     setManualPinMode(true);
     setAddressSearchError("");
     setDropOpen(false);
@@ -3444,8 +3449,14 @@ export function Step2({
     setSelectedComuni([pointCity]);
   }
   async function selectAddressPointInMilano(pointLabel, point) {
+    const ownerZoneId = activeZoneIdRef.current;
+    const submittedSearch = search;
+    const revision = ++milanoSelectionRevisionRef.current;
+    const isCurrentSelection = () => activeZoneIdRef.current === ownerZoneId && milanoSelectionRevisionRef.current === revision && currentGeocodeSearchRef.current === submittedSearch;
     try {
       const milano = await resolveMilanoCity();
+      // Reject a late result even after PV1 -> PV2 -> PV1.
+      if (!isCurrentSelection()) return;
       if (!milano) {
         debugStep2Warn("[ADDRESS_POINT_MILANO_RESOLVE_FAILED]", {
           pointLabel
@@ -3555,8 +3566,11 @@ export function Step2({
     }
   }
   async function selectMilanoAsNil(nilName, nilPoint = null) {
+    const ownerZoneId = activeZoneIdRef.current;
+    const revision = ++milanoSelectionRevisionRef.current;
     try {
       const milano = await resolveMilanoCity();
+      if (activeZoneIdRef.current !== ownerZoneId || milanoSelectionRevisionRef.current !== revision) return;
       if (!milano) {
         debugStep2Warn("[NIL_SUGGESTION_MILANO_RESOLVE_FAILED]", {
           nilName
@@ -5199,10 +5213,12 @@ export function Step2({
     if (typeof window !== "undefined" && typeof window.confirm === "function" && !window.confirm(`Eliminare "${label}" dalla campagna? Territorio e quantità di questo punto vendita verranno rimossi.`)) return;
     // Elimina + attiva il superstite in UN solo aggiornamento: lo stato di
     // lavoro del PV eliminato non resta mai caricato sul nuovo PV attivo.
+    ++milanoSelectionRevisionRef.current;
     setData(prev => deleteAndActivatePointOfSale(prev, zoneId, { resolveCity: resolveCampaignZoneCity }) || prev);
   }, [data.campaignZones, resolveCampaignZoneCity, setData]);
   const selectCampaignZone = useCallback(zoneId => {
     if (!campaignZones.some(z => z.id === zoneId)) return;
+    if (zoneId !== activeZoneIdRef.current) ++milanoSelectionRevisionRef.current;
     setData(prev => activatePointOfSale(prev, zoneId, { resolveCity: resolveCampaignZoneCity }));
   }, [campaignZones, resolveCampaignZoneCity, setData]);
   const gisSkeleton = (width = 54) => <span aria-hidden="true" style={{
@@ -5581,6 +5597,10 @@ export function Step2({
     });
   }, [data.activeZoneId, localZoneId, analysisOwnedByActiveZone, activeZoneSnapshotKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const campaignZonesOverview = useMemo(() => summarizeCampaignZones(data.campaignZones), [data.campaignZones]);
+  // Same canonical plan as Step 4, not the preliminary single-PV GIS estimates.
+  const multiPvQuotePlan = useMemo(() => svcType === "d2d" && campaignZonesOverview.isMultiZone && campaignZonesOverview.allZonesReady && activeZoneReadyForQuote && analysisOwnedByActiveZone && !gisLoading && !apiLoading
+    ? buildMultiPvTerritoryPlan(campaignZonesOverview, data.multiPvManualOwners || {})
+    : null, [svcType, campaignZonesOverview, activeZoneReadyForQuote, analysisOwnedByActiveZone, gisLoading, apiLoading, data.multiPvManualOwners]);
   const step2ConfigReady = !isBusinessStep2 && canContinueCalendar && residualDecisionMade;
   const continueLabel = missingMultiComuneNames.length > 0
     ? `Dati territoriali mancanti: ${missingMultiComuneNames.join(", ")}`
@@ -5958,7 +5978,7 @@ export function Step2({
           capSearchLoading={capSearchLoading}
           capSuggestions={capSuggestions}
           city={city}
-          clearGeocodeSuggestions={() => setGeocodeSuggestions([])}
+          clearGeocodeSuggestions={() => { ++milanoSelectionRevisionRef.current; setGeocodeSuggestions([]); }}
           col={col}
           data={data}
           dropOpen={dropOpen}
@@ -6048,6 +6068,17 @@ export function Step2({
           return `${a?.name || "Punto vendita"} e ${b?.name || "Punto vendita"}${o.certainty === "certain" ? " si sovrappongono" : " condividono parte del territorio"}`;
         }).join("; ")}{campaignZonesOverview.overlaps.length > 3 ? `; e altre ${campaignZonesOverview.overlaps.length - 3} sovrapposizioni.` : "."} Le stime per singolo PV in questo Step sono preliminari. Nello Step 4 le famiglie vengono conteggiate una sola volta (unione dei raggi) e le aree comuni assegnate al PV più vicino, con possibilità di modifica manuale.
         </div>}
+
+      {!isAdminView && svcType === "d2d" && campaignZonesOverview.isMultiZone && <div data-testid="step2-multi-pv-quote-plan" style={{ margin: "0 0 12px", padding: "12px", borderRadius: 10, border: "1px solid rgba(56,189,248,.4)", background: "rgba(56,189,248,.06)", fontFamily: F.sans, fontSize: 12, color: C.white }}>
+        <strong>Famiglie uniche stimate · riepilogo preventivo Multi-PV</strong>
+        {multiPvQuotePlan?.ready ? <>
+          <p data-testid="step2-multi-pv-unique-families" style={{margin: "8px 0"}}><strong>{formatNumber(multiPvQuotePlan.totalFamilies, "—")} famiglie uniche</strong> · {formatNumber(campaignZonesOverview.totalQuantity, "—")} volantini</p>
+          {multiPvQuotePlan.rows.map(row => <div key={row.id} data-testid="step2-multi-pv-quote-row" style={{display:"flex", flexWrap:"wrap", gap:6, justifyContent:"space-between", padding:"6px 0", borderTop:"1px solid rgba(255,255,255,.12)"}}>
+            <span>{row.name}</span><strong>{formatNumber(row.families, "—")} famiglie uniche assegnate</strong>
+          </div>)}
+          <small>{multiPvQuotePlan.method}. Stesso piano dello Step 4 a parità di territori, raggi e assegnazioni. I KPI GIS del singolo PV restano stime preliminari ottenute con un metodo diverso, non la base da cui sottrarre le sovrapposizioni.</small>
+        </> : <p style={{margin:"8px 0"}}>{multiPvQuotePlan ? "Famiglie uniche non determinabili: " + (multiPvQuotePlan.issues || []).slice(0,2).join(" · ") : "Completa e attendi l’analisi di tutti i punti vendita per ottenere il conteggio unico."}</p>}
+      </div>}
 
       {/* ========================================================= */}
       {/* REPORT TERRITORIALE AVANZATO — dashboard modulare, service-adaptive */}

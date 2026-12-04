@@ -32,7 +32,7 @@ export function MilanoCoverageModeChooser({ mode, address, containingNil, center
       <h3>Distanza dal punto di partenza</h3>
       <p>{centerLabel || "Centro del comune di Milano (non civico)"} · <strong>{formatRadiusLabel(radiusKm)}</strong></p>
       {!centerIsPreciseAddress && <small role="status">Centro geografico indicativo: nessun numero civico verificato. Il raggio non parte da un indirizzo preciso.</small>}
-      <div className="vp-milano-radius-presets">{[0.5, 1, 2, 3].map(km => <button key={km} type="button" disabled={radiusDisabled} aria-pressed={Number(radiusKm) === km} onClick={() => onRadiusChange(km)}>{formatRadiusLabel(km)}</button>)}</div>
+      <div className="vp-milano-radius-presets">{[0.5, 1, 2, 3, 4].map(km => <button key={km} type="button" disabled={radiusDisabled} aria-pressed={Number(radiusKm) === km} onClick={() => onRadiusChange(km)}>{formatRadiusLabel(km)}</button>)}</div>
       <InteractiveRadiusSlider value={radiusKm} options={S2_RADII} disabled={radiusDisabled} onCommit={onRadiusChange} recommendedValue={recommendedRadius} accent="#38BDF8" />
     </div>}
   </section>;

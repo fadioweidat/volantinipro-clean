@@ -103,9 +103,9 @@ export function InteractiveRadiusSlider({ value, options, disabled = false, onCo
         margin: '12px 0 24px'
       }}
       role="slider"
-      aria-valuemin={0}
-      aria-valuemax={options.length - 1}
-      aria-valuenow={previewIndex}
+      aria-valuemin={options[0]}
+      aria-valuemax={options[options.length - 1]}
+      aria-valuenow={options[previewIndex]}
       aria-valuetext={formatRadiusLabel(options[previewIndex])}
       aria-disabled={disabled}
       tabIndex={disabled ? -1 : 0}
