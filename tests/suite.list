@@ -261,3 +261,4 @@ tests/step2_collaudo_osservazioni_20261123.test.mjs
 tests/pdf_no_zero_placeholders_20261123.test.mjs
 tests/step4_persons_istat_20261123.test.mjs
 tests/step4_population_consistency.test.mjs
+tests/audit_urgent_quick_quote_20261204.test.mjs
