@@ -187,3 +187,20 @@ test('2026-12-18: JSON-LD per pagina nell HTML iniziale, senza duplicati, FAQ da
   const shell = read('dist/app-shell.html');
   assert.doesNotMatch(shell, /data-seo-jsonld="(?:services|faqpage|breadcrumb)"/);
 });
+
+test('2026-12-18: breadcrumb visibile = BreadcrumbList su servizi, Milano, città e prezzi', () => {
+  for (const [route, page] of SEO_ROUTES) {
+    if (!(page.startsWith('service-') || page.startsWith('city-') || page === 'milano-landing' || page === 'prices')) continue;
+    const html = read(`dist/${route.slice(1)}/index.html`);
+    const nav = html.match(/<nav aria-label="Breadcrumb"[\s\S]*?<\/nav>/)?.[0];
+    assert.ok(nav, route + ': breadcrumb visibile mancante');
+    const visible = [...nav.matchAll(/<(?:a|span)[^>]*>([^<]+)<\/(?:a|span)>/g)].map((m) => m[1]).filter((t) => t !== '›');
+    const ld = JSON.parse(html.match(/data-seo-jsonld="breadcrumb">([\s\S]*?)<\/script>/)[1]);
+    assert.deepEqual(visible, ld.itemListElement.map((i) => i.name), route);
+    assert.match(nav, /aria-current="page"/);
+  }
+  const door = read('dist/servizi/door-to-door/index.html').match(/<nav aria-label="Breadcrumb"[\s\S]*?<\/nav>/)[0];
+  assert.match(door, /href="\/"[^>]*>Home<[\s\S]*href="\/preventivo"[^>]*>Servizi<[\s\S]*>Door to Door</);
+  const monza = read('dist/distribuzione-volantini-monza/index.html').match(/<nav aria-label="Breadcrumb"[\s\S]*?<\/nav>/)[0];
+  assert.match(monza, />Home<[\s\S]*>Distribuzione volantini<[\s\S]*>Monza</);
+});

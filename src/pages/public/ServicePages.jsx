@@ -4,6 +4,7 @@ import React from "react";
 import { C, F } from "../../lib/constants.js";
 import { NavButton } from "../../components/NavButton.jsx";
 import Button from "../../components/ui/Button.jsx";
+import Breadcrumbs from "../../components/seo/Breadcrumbs.jsx";
 import { doorToDoorContent, handToHandContent, businessContent } from "../../lib/seo/servicePagesContent.js";
 
 // TICKET — SEO SERVICE PAGES VOLANTINIPRO: 3 pagine pubbliche reali
@@ -28,11 +29,12 @@ function goToHowItWorks(onNav) {
   }, 150);
 }
 
-function ServicePageTemplate({ content, onNav }) {
+function ServicePageTemplate({ content, page, onNav }) {
   const goToCta = () => (content.ctaHref === BUSINESS_REQUEST_HREF ? goToBusinessRequest(onNav) : onNav(content.ctaHref?.slice(1) || "preventivo"));
   return (
     <div style={{ minHeight: "100vh", background: C.navyMid, padding: "105px 24px 80px" }}>
       <div style={{ maxWidth: 860, margin: "0 auto" }}>
+        <Breadcrumbs page={page} onNav={onNav} />
         {/* Hero */}
         <div style={{ fontFamily: F.sans, fontSize: 10, fontWeight: 800, color: C.orange, letterSpacing: ".14em", textTransform: "uppercase", marginBottom: 12 }}>
           {content.eyebrow}
@@ -122,11 +124,11 @@ function ServicePageTemplate({ content, onNav }) {
 }
 
 export function ServiceDoorToDoorPage({ onNav }) {
-  return <ServicePageTemplate content={doorToDoorContent} onNav={onNav} />;
+  return <ServicePageTemplate content={doorToDoorContent} page="service-door-to-door" onNav={onNav} />;
 }
 export function ServiceHandToHandPage({ onNav }) {
-  return <ServicePageTemplate content={handToHandContent} onNav={onNav} />;
+  return <ServicePageTemplate content={handToHandContent} page="service-hand-to-hand" onNav={onNav} />;
 }
 export function ServiceBusinessPage({ onNav }) {
-  return <ServicePageTemplate content={businessContent} onNav={onNav} />;
+  return <ServicePageTemplate content={businessContent} page="service-business" onNav={onNav} />;
 }
