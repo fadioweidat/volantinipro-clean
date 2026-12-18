@@ -57,8 +57,10 @@ for (const [route, page] of SEO_ROUTES) {
 test('only approved indexable URLs enter sitemap and metadata are unique', () => {
   const xml = read('dist/sitemap.xml');
   const urls = [...xml.matchAll(/<loc>(.*?)<\/loc>/g)].map(match => match[1]);
-  // 2026-12-18: /preventivo-rapido e /consulente (solo form) restano pubbliche ma fuori dalla sitemap.
-  assert.deepEqual(urls, SEO_ROUTES.filter(([route]) => !['/preventivo-rapido', '/consulente'].includes(route)).map(([route]) => getRouteMetadata(route).canonical));
+  // 2026-12-18: /consulente (solo form) resta pubblica ma fuori dalla sitemap; /preventivo-rapido resta dentro.
+  assert.deepEqual(urls, SEO_ROUTES.filter(([route]) => route !== '/consulente').map(([route]) => getRouteMetadata(route).canonical));
+  assert.equal(urls.length, 35);
+  assert.ok(urls.includes('https://www.volantinipro.it/preventivo-rapido'));
   assert.equal(new Set(SEO_ROUTES.map(([route]) => getRouteMetadata(route).title)).size, SEO_ROUTES.length);
   assert.equal(new Set(SEO_ROUTES.map(([route]) => getRouteMetadata(route).description)).size, SEO_ROUTES.length);
 });

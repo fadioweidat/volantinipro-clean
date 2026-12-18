@@ -61,9 +61,10 @@ export const SEO_ROUTES = [
  ['/', 'home'], ['/servizi/door-to-door','service-door-to-door'], ['/servizi/hand-to-hand','service-hand-to-hand'], ['/servizi/business','service-business'], ['/distribuzione-volantini-milano','milano-landing'], ['/preventivo','preventivo'], ['/preventivo-rapido','quick'], ['/consulente','consultant'], ['/lavora-con-noi','supplier-landing'], ['/privacy','privacy'], ['/termini','terms'], ['/cookie-policy','cookie'],
  [PRICES_PATH, PRICES_PAGE_KEY], ...CITY_SLUGS.map((slug) => [cityPath(slug), cityPageKey(slug)])
 ];
-// Pagine pubbliche ma solo form/calcolatore, senza contenuto da indicizzare:
-// restano raggiungibili ma fuori dalla sitemap (2026-12-18).
-export const SITEMAP_EXCLUDED_ROUTES = new Set(['/preventivo-rapido', '/consulente']);
+// Pagine pubbliche ma solo form, senza contenuto da indicizzare: restano
+// raggiungibili ma fuori dalla sitemap (2026-12-18). /preventivo-rapido e'
+// pagina di contenuto e resta in sitemap (decisione del titolare).
+export const SITEMAP_EXCLUDED_ROUTES = new Set(['/consulente']);
 export const SITEMAP_ROUTES = SEO_ROUTES.filter(([route]) => !SITEMAP_EXCLUDED_ROUTES.has(route));
 export function getRouteMetadata(path) {
  const normalized = path === '/' ? '/' : path.replace(/\/+$/, '');
