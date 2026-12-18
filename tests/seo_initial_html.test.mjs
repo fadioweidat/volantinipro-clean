@@ -227,3 +227,13 @@ test('2026-12-18: sitemap con <lastmod> reali, /lavora-con-noi incluso, pagine s
   assert.match(lavora, /<link rel="canonical" href="https:\/\/www\.volantinipro\.it\/lavora-con-noi">/);
   assert.match(lavora, /<h1[^>]*>Lavora con noi<\/h1>/);
 });
+
+test('2026-12-18: ogni pagina prerenderizzata è attivabile dal client (preloadMarketingPage la conosce)', () => {
+  const src = read('src/app/PublicRoutes.jsx');
+  const body = src.slice(src.indexOf('export function preloadMarketingPage'), src.indexOf('export function PublicRoutes'));
+  for (const [, page] of SEO_ROUTES) {
+    if (page.startsWith('city-')) { assert.match(body, /CITY_PAGE_KEYS\.map/); continue; }
+    const key = page === 'prices' ? 'PRICES_PAGE_KEY' : page;
+    assert.ok(new RegExp(`(?:^|[\\s{,'\\[])${key.replace(/-/g, '\\-')}'?\\]?:`).test(body), `${page} manca in preloadMarketingPage`);
+  }
+});

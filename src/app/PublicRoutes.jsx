@@ -34,14 +34,14 @@ const ServiceBusinessPage = preloadablePage(() => import("../pages/public/Servic
 const MilanoLandingPage = preloadablePage(() => import("../pages/public/MilanoLandingPage.jsx").then(m => ({ default: m.MilanoLandingPage })));
 const PricesPage = preloadablePage(() => import("../pages/public/SeoLandingPages.jsx").then(m => ({ default: m.PricesPage })));
 const CityLandingPage = preloadablePage(() => import("../pages/public/SeoLandingPages.jsx").then(m => ({ default: m.CityLandingPage })));
-const SupplierLandingPage = lazy(() => import("../pages/public/SupplierLandingPage.jsx").then(m => ({ default: m.SupplierLandingPage })));
+const SupplierLandingPage = preloadablePage(() => import("../pages/public/SupplierLandingPage.jsx").then(m => ({ default: m.SupplierLandingPage })));
 
 export function preloadMarketingPage(page) {
   const pages = { home: HomePage, privacy: LegalPage, terms: LegalPage, cookie: LegalPage,
     quick: QuickQuotePage, consultant: ConsultantPage, preventivo: ServiceCenter,
     'service-door-to-door': ServiceDoorToDoorPage, 'service-hand-to-hand': ServiceHandToHandPage,
     'service-business': ServiceBusinessPage, 'milano-landing': MilanoLandingPage,
-    [PRICES_PAGE_KEY]: PricesPage, ...Object.fromEntries(CITY_PAGE_KEYS.map((key) => [key, CityLandingPage])) };
+    'supplier-landing': SupplierLandingPage, [PRICES_PAGE_KEY]: PricesPage, ...Object.fromEntries(CITY_PAGE_KEYS.map((key) => [key, CityLandingPage])) };
   if (!Object.hasOwn(pages, page)) throw new Error('Unknown prerendered page');
   return pages[page].preload();
 }
