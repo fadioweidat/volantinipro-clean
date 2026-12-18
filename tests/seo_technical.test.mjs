@@ -52,7 +52,14 @@ test("index.html: title/description/canonical/OG/Twitter/JSON-LD statici present
   assert.match(src, /<meta property="og:title" content="Distribuzione volantini Milano e Lombardia \| VolantiniPro" \/>/);
   assert.match(src, /<meta property="og:description"/);
   assert.match(src, /<meta property="og:url" content="https:\/\/www\.volantinipro\.it\/" \/>/);
-  assert.match(src, /<meta name="twitter:card" content="summary" \/>/);
+  assert.match(src, /<meta name="twitter:card" content="summary_large_image" \/>/);
+  assert.match(src, /<meta property="og:image" content="https:\/\/www\.volantinipro\.it\/og-default\.png" \/>/);
+  assert.match(src, /<meta property="og:image:width" content="1200" \/>/);
+  assert.match(src, /<meta property="og:image:height" content="630" \/>/);
+  assert.match(src, /<meta name="twitter:image" content="https:\/\/www\.volantinipro\.it\/og-default\.png" \/>/);
+  const png = fs.readFileSync(path.join(root, "public/og-default.png"));
+  assert.equal(png.readUInt32BE(16), 1200, "og-default.png larghezza");
+  assert.equal(png.readUInt32BE(20), 630, "og-default.png altezza");
   assert.match(src, /<link rel="manifest" href="\/manifest\.webmanifest" \/>/);
   const jsonLdBlocks = [...src.matchAll(/<script type="application\/ld\+json"[^>]*>\s*([\s\S]*?)\s*<\/script>/g)].map((m) => JSON.parse(m[1]));
   assert.ok(jsonLdBlocks.some((b) => b["@type"] === "Organization" && b.name === "VolantiniPro" && b.url === "https://www.volantinipro.it/" && b.email === "info@volantinipro.it"), "manca JSON-LD Organization statico coerente");

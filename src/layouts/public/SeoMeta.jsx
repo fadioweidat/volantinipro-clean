@@ -68,7 +68,10 @@ export function SeoMeta({ page }) {
     setMeta('meta[property="og:url"]', "content", canonicalUrl || `${siteUrl}${window.location.pathname}`);
     setMeta('meta[property="og:locale"]', "content", "it_IT");
 
-    setMeta('meta[name="twitter:card"]', "content", "summary");
+    // Immagine social 1200x630 (public/og-default.png), uguale su tutte le pagine pubbliche.
+    setMeta('meta[property="og:image"]', "content", `${siteUrl}/og-default.png`);
+    setMeta('meta[name="twitter:card"]', "content", "summary_large_image");
+    setMeta('meta[name="twitter:image"]', "content", `${siteUrl}/og-default.png`);
     setMeta('meta[name="twitter:title"]', "content", title);
     setMeta('meta[name="twitter:description"]', "content", description);
 
