@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { resolveAppRoute } from "../src/app/routeResolution.js";
 import { milanoLandingContent } from "../src/lib/seo/milanoLandingContent.js";
+import { getPageJsonLd, organizationJsonLd } from "../src/lib/seo/structuredData.js";
 
 const root = path.resolve(import.meta.dirname, "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
@@ -64,14 +65,12 @@ test("routePolicy: 'milano-landing' usa la tabella v2 delle pagine città (2026-
   assert.match(m.description, /^Volantinaggio a Milano: 5\.000 volantini porta a porta €210 \+ IVA\. .*741\.887 famiglie \(ISTAT, famiglie al 31\/12\/2024\)/);
 });
 
-test("SeoMeta.jsx: 'milano-landing' è in BREADCRUMB_PAGES e riceve FAQPage/Service da CONTENT_PAGES (nessun LocalBusiness)", () => {
-  const src = read("src/layouts/public/SeoMeta.jsx");
-  assert.match(src, /BREADCRUMB_PAGES = new Set\(\[.*"milano-landing"\]\)/);
-  assert.match(src, /import \{ milanoLandingContent \} from "\.\.\/\.\.\/lib\/seo\/milanoLandingContent\.js"/);
-  assert.match(src, /const CONTENT_PAGES = \{ \.\.\.SERVICE_PAGE_CONTENT, "milano-landing": milanoLandingContent \}/);
-  assert.match(src, /const servicePageContent = CONTENT_PAGES\[page\]/);
-  assert.match(src, /"@type": "Service",\s*\n\s*name: servicePageContent\.h1/);
-  assert.doesNotMatch(src, /"@type":\s*"LocalBusiness"/);
+test("JSON-LD 'milano-landing': BreadcrumbList Home > Distribuzione volantini > Milano, FAQPage e Service dai contenuti della pagina (nessun LocalBusiness)", () => {
+  const ld = getPageJsonLd("milano-landing");
+  assert.deepEqual(ld.breadcrumb.itemListElement.map((i) => i.name), ["Home", "Distribuzione volantini", "Milano"]);
+  assert.equal(ld.services.name, milanoLandingContent.h1);
+  assert.deepEqual(ld.faqpage.mainEntity.map((q) => q.name), milanoLandingContent.faqs.map((f) => f.q));
+  assert.doesNotMatch(JSON.stringify(ld), /LocalBusiness/);
 });
 
 test("SeoMeta.jsx: isPrivatePage non intercetta 'milano-landing' (index, follow — mai noindex)", () => {

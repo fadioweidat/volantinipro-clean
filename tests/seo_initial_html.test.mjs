@@ -147,3 +147,43 @@ test('initial home and quote HTML include shared responsive layout before React'
   }
   assert.doesNotMatch(read('dist/app-shell.html'), /data-vp-snapshot-layout/);
 });
+
+test('2026-12-18: JSON-LD per pagina nell HTML iniziale, senza duplicati, FAQ dalle FAQ renderizzate', () => {
+  for (const [route, page] of SEO_ROUTES) {
+    const html = read(`dist/${route === '/' ? '' : route.slice(1) + '/'}index.html`);
+    const entries = [...html.matchAll(/<script type="application\/ld\+json" data-seo-jsonld="([^"]+)">([\s\S]*?)<\/script>/g)];
+    const schemas = Object.fromEntries(entries.map(([, id, json]) => [id, JSON.parse(json)]));
+    assert.equal(entries.length, Object.keys(schemas).length, route + ': JSON-LD duplicato');
+    assert.doesNotMatch(html, /aggregateRating|"Review"/, route);
+    const org = schemas.organization;
+    assert.equal(org?.['@type'], 'Organization', route);
+    assert.equal(org.telephone, '+39 351 767 3737');
+    assert.equal(org.vatID, 'IT04856200615');
+    assert.deepEqual(org.areaServed.map((a) => a.name), ['Milano', 'Lombardia']);
+    assert.equal(org.makesOffer.itemOffered.name, 'Distribuzione volantini porta a porta');
+    assert.equal(org.makesOffer.priceSpecification.minPrice, 120);
+    assert.equal(org.makesOffer.priceSpecification.valueAddedTaxIncluded, false);
+    assert.equal(org.address, undefined, 'nessuna sede legale');
+    if (page === 'home') {
+      assert.equal(schemas.breadcrumb, undefined);
+      assert.equal(schemas.faqpage, undefined, 'home: risposte FAQ non nell HTML (accordion chiuso)');
+      continue;
+    }
+    assert.equal(schemas.breadcrumb?.['@type'], 'BreadcrumbList', route);
+    assert.equal(schemas.breadcrumb.itemListElement.at(-1).item, getRouteMetadata(route).canonical, route);
+    if (schemas.faqpage) {
+      // Ogni domanda e risposta del FAQPage e' testo renderizzato nella pagina.
+      const text = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, '').replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+      for (const q of schemas.faqpage.mainEntity) {
+        assert.ok(text.includes(q.name), `${route}: domanda non in pagina: ${q.name}`);
+        assert.ok(text.includes(q.acceptedAnswer.text), `${route}: risposta non in pagina: ${q.name}`);
+      }
+    }
+    if (page.startsWith('service-') || page.startsWith('city-') || page === 'milano-landing' || page === 'prices') {
+      assert.ok(schemas.faqpage?.mainEntity.length, route + ': FAQPage mancante');
+      assert.equal(schemas.services?.['@type'], 'Service', route);
+    }
+  }
+  const shell = read('dist/app-shell.html');
+  assert.doesNotMatch(shell, /data-seo-jsonld="(?:services|faqpage|breadcrumb)"/);
+});

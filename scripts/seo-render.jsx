@@ -11,6 +11,11 @@ import { LegalPage } from '../src/pages/public/LegalPage.jsx';
 import Footer from '../src/components/home/Footer.jsx';
 import { PricesPage, CityLandingPage } from '../src/pages/public/SeoLandingPages.jsx';
 import { CITY_PAGE_KEYS } from '../src/lib/seo/seoLandingRoutes.js';
+import { jsonLdScripts } from '../src/lib/seo/structuredData.js';
+import { pageJsonLd } from '../src/layouts/public/SeoMeta.jsx';
+
+/** JSON-LD della pagina come <script> per l'HTML statico (stessa fonte della SPA). */
+export const renderJsonLd = (page) => jsonLdScripts(pageJsonLd(page));
 
 const noop = () => {};
 const pages = {

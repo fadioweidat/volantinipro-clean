@@ -14,7 +14,7 @@ const css = (await fs.readdir(path.join(out, 'assets'))).filter(name => /^(HomeP
 const homeCriticalCss = await fs.readFile(path.join(root, 'src/components/home/homepage-hero.css'), 'utf8');
 const escape = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
 
-function documentFor(metadata, body) {
+function documentFor(metadata, body, jsonLd) {
   let html = template.replace(/<title>.*?<\/title>/s, `<title>${escape(metadata.title)}</title>`)
     .replace(/<meta name="description"[^>]*>/, `<meta name="description" content="${escape(metadata.description)}">`)
     .replace(/<link rel="canonical"[^>]*>/, metadata.canonical ? `<link rel="canonical" href="${metadata.canonical}">` : '')
@@ -22,6 +22,8 @@ function documentFor(metadata, body) {
     .replace(/<meta property="og:(title|description|url)"[^>]*>/g, (_, field) => `<meta property="og:${field}" content="${escape(field === 'url' ? metadata.canonical || '' : metadata[field])}">`)
     .replace(/<meta name="twitter:(title|description)"[^>]*>/g, (_, field) => `<meta name="twitter:${field}" content="${escape(metadata[field])}">`)
     .replace('</head>', `${body ? css.map(file => `<link rel="stylesheet" href="/assets/${file}">`).join('') : ''}${body && metadata.page === 'home' ? `<style data-vp-home-critical>${homeCriticalCss}</style>` : ''}${body && (metadata.page === 'home' || metadata.page === 'preventivo') ? `<style data-vp-snapshot-layout>${BOOTSTRAP_LAYOUT_CSS}</style>` : ''}<meta name="robots" content="${metadata.robots}"></head>`);
+  // JSON-LD per pagina nell'HTML iniziale: sostituisce i blocchi statici del template (niente duplicati).
+  html = html.replace(/<script type="application\/ld\+json" data-seo-jsonld="[^"]+">[\s\S]*?<\/script>\s*/g, '').replace('</head>', () => jsonLd + '</head>');
   // Replace only the static bootstrap root, leaving its retry mechanism and client entry intact.
   if (body) html = html.replace(/<div id="root">[\s\S]*?<\/div>\s*<\/div>/, `<div id="root" data-seo-snapshot="${metadata.page}">${body}</div>`);
   return html;
@@ -29,7 +31,7 @@ function documentFor(metadata, body) {
 
 try {
   await build({ configFile: false, plugins: [react()], resolve: { alias: [{ find: /.*Homepage(?:RadiusPreview|TerritoryMap)\.jsx$/, replacement: path.resolve(root, 'scripts/seo-map-placeholder.jsx') }] }, build: { ssr: 'scripts/seo-render.jsx', outDir: scratch, emptyOutDir: true, minify: false, rollupOptions: { output: { entryFileNames: 'render.mjs' } } } });
-  const { renderMarketingPage } = await import(pathToFileURL(path.join(scratch, 'render.mjs')));
+  const { renderMarketingPage, renderJsonLd } = await import(pathToFileURL(path.join(scratch, 'render.mjs')));
   const originalFetch = globalThis.fetch;
   let backendRequests = 0;
   globalThis.fetch = () => {
@@ -38,14 +40,14 @@ try {
   };
   try {
   // Default shell is deny-by-default: no marketing snapshot on application/private/unknown routes.
-  await fs.writeFile(path.join(out, 'app-shell.html'), documentFor(getRouteMetadata('/configuratore'), null));
+  await fs.writeFile(path.join(out, 'app-shell.html'), documentFor(getRouteMetadata('/configuratore'), null, renderJsonLd(undefined)));
   for (const [route, page] of SEO_ROUTES) {
     let body = renderMarketingPage(page);
     // Reveal content that framer-motion would otherwise leave invisible before JavaScript runs.
     body = body.replace(/opacity:0(?=;|")/g, 'opacity:1');
     const filename = route === '/' ? path.join(out, 'index.html') : path.join(out, route.slice(1), 'index.html');
     await fs.mkdir(path.dirname(filename), { recursive: true });
-    await fs.writeFile(filename, documentFor(getRouteMetadata(route), body));
+    await fs.writeFile(filename, documentFor(getRouteMetadata(route), body, renderJsonLd(page)));
   }
   const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${SEO_ROUTES.map(([route]) => `  <url><loc>${getRouteMetadata(route).canonical}</loc></url>`).join('\n')}\n</urlset>\n`;
   await fs.writeFile(path.join(out, 'sitemap.xml'), sitemap);
