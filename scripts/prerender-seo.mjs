@@ -3,7 +3,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'vite';
 import react from '@vitejs/plugin-react';
-import { SEO_ROUTES, getRouteMetadata } from '../src/lib/seo/routePolicy.js';
+import { SEO_ROUTES, SITEMAP_ROUTES, getRouteMetadata } from '../src/lib/seo/routePolicy.js';
+import { lastmodFor } from './seo-lastmod.mjs';
 import { BOOTSTRAP_LAYOUT_CSS } from '../src/layouts/public/bootstrapLayoutCss.js';
 
 const root = process.cwd();
@@ -49,9 +50,15 @@ try {
     await fs.mkdir(path.dirname(filename), { recursive: true });
     await fs.writeFile(filename, documentFor(getRouteMetadata(route), body, renderJsonLd(page)));
   }
-  const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${SEO_ROUTES.map(([route]) => `  <url><loc>${getRouteMetadata(route).canonical}</loc></url>`).join('\n')}\n</urlset>\n`;
+  // Sitemap: solo pagine con contenuto indicizzabile (niente form/app) e <lastmod> reale da git.
+  const lastmodManifest = JSON.parse(await fs.readFile(path.join(root, 'src/lib/seo/sitemapLastmod.json'), 'utf8'));
+  const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${SITEMAP_ROUTES.map(([route, page]) => {
+    const lastmod = lastmodFor(root, lastmodManifest, page);
+    if (!lastmod) throw new Error(`Sitemap: nessuna data di modifica per ${route}`);
+    return `  <url><loc>${getRouteMetadata(route).canonical}</loc><lastmod>${lastmod}</lastmod></url>`;
+  }).join('\n')}\n</urlset>\n`;
   await fs.writeFile(path.join(out, 'sitemap.xml'), sitemap);
-  console.log(`SEO: generated ${SEO_ROUTES.length} marketing/legal HTML pages + noindex app shell; backend fetch attempts: ${backendRequests}.`);
+  console.log(`SEO: generated ${SEO_ROUTES.length} marketing/legal HTML pages + noindex app shell, sitemap ${SITEMAP_ROUTES.length} URL; backend fetch attempts: ${backendRequests}.`);
   } finally {
     globalThis.fetch = originalFetch;
   }

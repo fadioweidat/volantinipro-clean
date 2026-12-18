@@ -21,6 +21,7 @@ const TRAILS = {
   preventivo: [HOME, { name: "Preventivo", href: "/preventivo", page: "preventivo" }],
   quick: [HOME, { name: "Preventivo rapido", href: "/preventivo-rapido", page: "quick" }],
   consultant: [HOME, { name: "Consulente", href: "/consulente", page: "consultant" }],
+  "supplier-landing": [HOME, { name: "Lavora con noi", href: "/lavora-con-noi", page: "lavora-con-noi" }],
   privacy: [HOME, { name: "Privacy Policy", href: "/privacy", page: "privacy" }],
   terms: [HOME, { name: "Termini e condizioni", href: "/termini", page: "terms" }],
   cookie: [HOME, { name: "Cookie Policy", href: "/cookie-policy", page: "cookie" }],

@@ -46,6 +46,10 @@ export const metaByPage = {
     "Distribuzione Volantini Business | VolantiniPro",
     "Distribuzione volantini mirata ad aziende, negozi e uffici, con coordinamento multi-sede e report finale. Tracking GPS come opzione aggiuntiva.",
   ],
+  "supplier-landing": [
+    "Lavora con noi: diventa fornitore | VolantiniPro",
+    "Agenzie di distribuzione, centri stampa e squadre: candidati come fornitore VolantiniPro e ricevi richieste di distribuzione volantini nella tua zona.",
+  ],
   [PRICES_PAGE_KEY]: [
     "Prezzi distribuzione volantini: tabella per zona | VolantiniPro",
     `Quanto costa distribuire volantini: porta a porta da ${formatEuro(getStartingPricePerThousand('d2d'))} ogni 1.000 per grandi quantità, minimo da ${formatEuro(getDoorToDoorCampaignMinimum())} a campagna. Prezzi per 5.000 e 10.000, IVA esclusa.`,
@@ -54,9 +58,13 @@ export const metaByPage = {
   "milano-landing": cityMeta("milano"),
 };
 export const SEO_ROUTES = [
- ['/', 'home'], ['/servizi/door-to-door','service-door-to-door'], ['/servizi/hand-to-hand','service-hand-to-hand'], ['/servizi/business','service-business'], ['/distribuzione-volantini-milano','milano-landing'], ['/preventivo','preventivo'], ['/preventivo-rapido','quick'], ['/consulente','consultant'], ['/privacy','privacy'], ['/termini','terms'], ['/cookie-policy','cookie'],
+ ['/', 'home'], ['/servizi/door-to-door','service-door-to-door'], ['/servizi/hand-to-hand','service-hand-to-hand'], ['/servizi/business','service-business'], ['/distribuzione-volantini-milano','milano-landing'], ['/preventivo','preventivo'], ['/preventivo-rapido','quick'], ['/consulente','consultant'], ['/lavora-con-noi','supplier-landing'], ['/privacy','privacy'], ['/termini','terms'], ['/cookie-policy','cookie'],
  [PRICES_PATH, PRICES_PAGE_KEY], ...CITY_SLUGS.map((slug) => [cityPath(slug), cityPageKey(slug)])
 ];
+// Pagine pubbliche ma solo form/calcolatore, senza contenuto da indicizzare:
+// restano raggiungibili ma fuori dalla sitemap (2026-12-18).
+export const SITEMAP_EXCLUDED_ROUTES = new Set(['/preventivo-rapido', '/consulente']);
+export const SITEMAP_ROUTES = SEO_ROUTES.filter(([route]) => !SITEMAP_EXCLUDED_ROUTES.has(route));
 export function getRouteMetadata(path) {
  const normalized = path === '/' ? '/' : path.replace(/\/+$/, '');
  const match = SEO_ROUTES.find(([route]) => route === normalized);

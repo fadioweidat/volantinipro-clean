@@ -9,7 +9,7 @@ const expectedH1 = {
   home: /Distribuisci volantini/, 'service-door-to-door': /Distribuzione Volantini Door to Door/,
   'service-hand-to-hand': /Distribuzione Volantini Hand to Hand/, 'service-business': /Distribuzione Volantini per Aziende e Negozi/,
   'milano-landing': /Distribuzione volantini a Milano/, preventivo: /Richiedi un Preventivo/,
-  quick: /Preventivo rapido/, consultant: /Parla con un consulente/,
+  quick: /Preventivo rapido/, consultant: /Parla con un consulente/, 'supplier-landing': /Lavora con noi/,
   privacy: /Privacy Policy/, terms: /Termini e condizioni/, cookie: /Cookie Policy/,
   prices: /Prezzi della distribuzione volantini/,
   'city-monza': /Distribuzione volantini a Monza/, 'city-bergamo': /Distribuzione volantini a Bergamo/,
@@ -57,7 +57,8 @@ for (const [route, page] of SEO_ROUTES) {
 test('only approved indexable URLs enter sitemap and metadata are unique', () => {
   const xml = read('dist/sitemap.xml');
   const urls = [...xml.matchAll(/<loc>(.*?)<\/loc>/g)].map(match => match[1]);
-  assert.deepEqual(urls, SEO_ROUTES.map(([route]) => getRouteMetadata(route).canonical));
+  // 2026-12-18: /preventivo-rapido e /consulente (solo form) restano pubbliche ma fuori dalla sitemap.
+  assert.deepEqual(urls, SEO_ROUTES.filter(([route]) => !['/preventivo-rapido', '/consulente'].includes(route)).map(([route]) => getRouteMetadata(route).canonical));
   assert.equal(new Set(SEO_ROUTES.map(([route]) => getRouteMetadata(route).title)).size, SEO_ROUTES.length);
   assert.equal(new Set(SEO_ROUTES.map(([route]) => getRouteMetadata(route).description)).size, SEO_ROUTES.length);
 });
@@ -203,4 +204,26 @@ test('2026-12-18: breadcrumb visibile = BreadcrumbList su servizi, Milano, cittÃ
   assert.match(door, /href="\/"[^>]*>Home<[\s\S]*href="\/preventivo"[^>]*>Servizi<[\s\S]*>Door to Door</);
   const monza = read('dist/distribuzione-volantini-monza/index.html').match(/<nav aria-label="Breadcrumb"[\s\S]*?<\/nav>/)[0];
   assert.match(monza, />Home<[\s\S]*>Distribuzione volantini<[\s\S]*>Monza</);
+});
+
+test('2026-12-18: sitemap con <lastmod> reali, /lavora-con-noi incluso, pagine solo form escluse', async () => {
+  const { SITEMAP_ROUTES, SITEMAP_EXCLUDED_ROUTES } = await import('../src/lib/seo/routePolicy.js');
+  const xml = read('dist/sitemap.xml');
+  const urls = [...xml.matchAll(/<url><loc>([^<]+)<\/loc><lastmod>(\d{4}-\d{2}-\d{2})<\/lastmod><\/url>/g)];
+  assert.equal(urls.length, (xml.match(/<url>/g) || []).length, 'ogni URL ha il suo lastmod');
+  assert.equal(urls.length, SITEMAP_ROUTES.length);
+  const locs = urls.map((m) => m[1]);
+  assert.ok(locs.includes('https://www.volantinipro.it/lavora-con-noi'));
+  for (const route of SITEMAP_EXCLUDED_ROUTES) assert.ok(!locs.includes('https://www.volantinipro.it' + route), route);
+  const manifest = JSON.parse(read('src/lib/seo/sitemapLastmod.json'));
+  const today = new Date().toISOString().slice(0, 10);
+  for (const [route, page] of SITEMAP_ROUTES) {
+    const date = urls.find((m) => m[1] === getRouteMetadata(route).canonical)[2];
+    assert.ok(date >= manifest[page] && date <= today, `${route}: ${date}`);
+  }
+  // /lavora-con-noi ha HTML proprio, indicizzabile, con contenuto reale.
+  const lavora = read('dist/lavora-con-noi/index.html');
+  assert.match(lavora, /<meta name="robots" content="index, follow">/);
+  assert.match(lavora, /<link rel="canonical" href="https:\/\/www\.volantinipro\.it\/lavora-con-noi">/);
+  assert.match(lavora, /<h1[^>]*>Lavora con noi<\/h1>/);
 });
