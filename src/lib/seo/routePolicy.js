@@ -10,7 +10,7 @@ export const SITE_URL = 'https://www.volantinipro.it';
 const cityMeta = (slug) => [cityMetaTitle(slug), cityMetaDescription(slug)];
 export const metaByPage = {
   home: [
-    "Volantinaggio e distribuzione volantini | VolantiniPro",
+    "Distribuzione volantini Milano e Lombardia | VolantiniPro",
     // Prezzo minimo dal motore (TERRITORY_MINIMUMS, Milano città = €120): stesso
     // testo statico di index.html, verificato da tests/seo_technical.test.mjs.
     `Distribuzione volantini a Milano e in Lombardia: prezzi chiari da ${formatEuro(getDoorToDoorCampaignMinimum())}, dati ISTAT reali e tracciamento GPS opzionale. Calcola il preventivo online e scarica il PDF.`,
@@ -34,8 +34,9 @@ export const metaByPage = {
   terms: ["Termini e condizioni | VolantiniPro", "Condizioni d'uso del servizio VolantiniPro."],
   cookie: ["Cookie Policy | VolantiniPro", "Informazioni sui cookie tecnici, analytics e preferenze del sito VolantiniPro."],
   "service-door-to-door": [
-    "Distribuzione Volantini Door to Door | VolantiniPro",
-    "Distribuzione volantini nelle cassette postali di condomini e zone residenziali, con analisi territoriale e report finale. Tracking GPS come servizio aggiuntivo.",
+    "Volantinaggio porta a porta Milano | VolantiniPro",
+    // Minimo a campagna dal motore (Milano città = €120), mai scritto a mano.
+    `Distribuzione volantini porta a porta nelle cassette postali a Milano e in Lombardia. Da ${formatEuro(getDoorToDoorCampaignMinimum())} + IVA, report finale e GPS opzionale. Preventivo online.`,
   ],
   "service-hand-to-hand": [
     "Volantinaggio Hand to Hand e distribuzione a mano",

@@ -44,7 +44,7 @@ test('Home → Service retains meaningful content, one navbar and SEO until the 
     await page.click(serviceLink);
     await page.waitForFunction(() => document.querySelector('h1')?.textContent === 'Distribuzione Volantini Door to Door' &&
       document.querySelector('link[rel="canonical"]')?.href === 'https://www.volantinipro.it/servizi/door-to-door');
-    await page.waitForFunction(() => document.title === 'Distribuzione Volantini Door to Door | VolantiniPro');
+    await page.waitForFunction(() => document.title === 'Volantinaggio porta a porta Milano | VolantiniPro');
     const proof = await page.evaluate(() => window.__seoTransition);
     assert.equal(proof.scriptsAtInstall, 0);
     assert.ok(delayed > 0, 'The destination chunk must be cold and delayed');

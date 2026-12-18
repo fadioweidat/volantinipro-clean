@@ -4,13 +4,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { getRouteMetadata } from "../src/lib/seo/routePolicy.js";
 import { CITY_SLUGS, cityFacts, cityPath, formatEuro, formatInt } from "../src/lib/seo/cityPagesData.js";
-import { calculateDistributionZonePrice, classifyTerritory } from "../src/lib/pricing/distributionPricing.js";
+import { calculateDistributionZonePrice, classifyTerritory, TERRITORY_MINIMUMS } from "../src/lib/pricing/distributionPricing.js";
 
 const ISTAT = "ISTAT, famiglie al 31/12/2024";
 const SLUGS = ["milano", ...CITY_SLUGS];
 const pathOf = (slug) => (slug === "milano" ? "/distribuzione-volantini-milano" : cityPath(slug));
-// Comuni il cui nome rende il title > 60 anche senza brand (regola 1: il comune non si accorcia).
-const LONG_NAME_TITLES = new Set(["cernusco-sul-naviglio", "san-donato-milanese", "san-giuliano-milanese"]);
+// Comuni il cui title con brand supera 60 caratteri: si toglie solo "| VolantiniPro" (il comune non si accorcia).
+const LONG_NAME_TITLES = new Set(["sesto-san-giovanni", "cinisello-balsamo", "cernusco-sul-naviglio", "san-donato-milanese", "san-giuliano-milanese", "settimo-milanese"]);
 
 test("24 pagine città: una riga per comune", () => {
   assert.equal(SLUGS.length, 24);
@@ -20,12 +20,14 @@ for (const slug of SLUGS) {
   test(`meta v2 ${slug}: title, lunghezze, comune, prezzo dal motore, ISTAT, parole vietate`, () => {
     const f = cityFacts(slug);
     const { title, description } = getRouteMetadata(pathOf(slug));
-    const base = `Volantinaggio e distribuzione volantini ${f.at}`;
+    // 2026-12-18: "Volantinaggio {Città}: prezzi da €{minimo fascia}", minimo dal motore (TERRITORY_MINIMUMS).
+    const { tier: titleTier } = classifyTerritory({ name: f.name, densityPerKm2: f.densityPerKm2 });
+    const base = `Volantinaggio ${f.name}: prezzi da ${formatEuro(TERRITORY_MINIMUMS[titleTier])}`;
     const branded = `${base} | VolantiniPro`;
     // Regola 1
     assert.equal(title, branded.length <= 60 ? branded : base);
-    if (LONG_NAME_TITLES.has(slug)) assert.ok(title.length > 60 && title === base);
-    else assert.ok(title.length <= 60, `${slug} title ${title.length}`);
+    if (LONG_NAME_TITLES.has(slug)) assert.ok(branded.length > 60 && title === base);
+    else assert.ok(title.length <= 60 && title === branded, `${slug} title ${title.length}`);
     assert.ok(title.includes(f.name));
     // Description
     assert.ok(description.length <= 155, `${slug} description ${description.length}`);

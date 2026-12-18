@@ -60,7 +60,7 @@ test("routePolicy: 'milano-landing' usa la tabella v2 delle pagine città (2026-
   assert.match(src, /"milano-landing": cityMeta\("milano"\)/);
   const { getRouteMetadata } = await import("../src/lib/seo/routePolicy.js");
   const m = getRouteMetadata("/distribuzione-volantini-milano");
-  assert.equal(m.title, "Volantinaggio e distribuzione volantini a Milano");
+  assert.equal(m.title, "Volantinaggio Milano: prezzi da €120 | VolantiniPro");
   assert.match(m.description, /^Volantinaggio a Milano: 5\.000 volantini porta a porta €210 \+ IVA\. .*741\.887 famiglie \(ISTAT, famiglie al 31\/12\/2024\)/);
 });
 

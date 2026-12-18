@@ -4,9 +4,11 @@
 // e superficie dai dati ISTAT di cityPagesData.js.
 //
 // Regole approvate:
-// - title "Volantinaggio e distribuzione volantini a [Comune] | VolantiniPro"
-//   se sta in 60 caratteri, altrimenti senza "| VolantiniPro"; il nome del
-//   comune non si accorcia mai (Cernusco, San Donato, San Giuliano > 60);
+// - title "Volantinaggio [Comune]: prezzi da €[minimo fascia] | VolantiniPro"
+//   (2026-12-18): il minimo e' TERRITORY_MINIMUMS della fascia del comune,
+//   lo stesso cityFacts().minimum mostrato in pagina ("Minimo a campagna").
+//   Se supera 60 caratteri si toglie "| VolantiniPro"; il nome del comune
+//   non si accorcia mai;
 // - description <= 155 caratteri, con comune, prezzo per 5.000 volantini della
 //   fascia del comune, citazione "ISTAT, famiglie al 31/12/2024";
 // - Assago: 5.000 volantini superano le famiglie del comune, quindi prezzo del
@@ -24,7 +26,7 @@ const BRAND_SUFFIX = " | VolantiniPro";
 
 export function cityMetaTitle(slug) {
   const f = cityFacts(slug);
-  const base = `Volantinaggio e distribuzione volantini ${f.at}`;
+  const base = `Volantinaggio ${f.name}: prezzi da ${formatEuro(f.minimum)}`;
   return `${base}${BRAND_SUFFIX}`.length <= TITLE_MAX ? `${base}${BRAND_SUFFIX}` : base;
 }
 
