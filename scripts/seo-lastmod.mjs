@@ -29,13 +29,28 @@ export const PAGE_SOURCES = {
 };
 export const sourcesFor = (page) => PAGE_SOURCES[page] || (page.startsWith('city-') ? CITY : null);
 
+const git = (root, args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+
+// Commit di confine di un clone poco profondo (Vercel): git li mostra come se
+// aggiungessero TUTTI i file, quindi la loro data non e' una modifica reale.
+function shallowBoundaries(root) {
+  try {
+    const file = git(root, ['rev-parse', '--git-path', 'shallow']);
+    const full = path.isAbsolute(file) ? file : path.join(root, file);
+    return new Set(fs.existsSync(full) ? fs.readFileSync(full, 'utf8').split(/\s+/).filter(Boolean) : []);
+  } catch {
+    return new Set();
+  }
+}
+
 /** YYYY-MM-DD dell'ultimo commit sui file della pagina, o null se git non lo sa. */
-export function gitLastmod(root, page) {
+export function gitLastmod(root, page, boundaries = shallowBoundaries(root)) {
   const files = sourcesFor(page);
   if (!files) return null;
   try {
-    const out = execFileSync('git', ['log', '-1', '--format=%cs', '--', ...files], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    return /^\d{4}-\d{2}-\d{2}$/.test(out) ? out : null;
+    const [sha, date] = git(root, ['log', '-1', '--format=%H %cs', '--', ...files]).split(' ');
+    if (!sha || boundaries.has(sha)) return null;
+    return /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null;
   } catch {
     return null;
   }
