@@ -1,0 +1,16 @@
+/* Keep the contact entry available without covering map, text or fixed CTA.
+   Desktop keeps the original fixed position. */
+@media (max-width: 760px) {
+  .vp-public-contact-box {
+    position: static !important;
+    inset: auto !important;
+    width: fit-content;
+    max-width: calc(100% - 24px);
+    min-width: 0;
+    box-sizing: border-box;
+    margin: 12px auto 96px;
+    overflow-wrap: anywhere;
+  }
+  .vp-public-contact-box > div { flex-wrap: wrap; }
+  .vp-public-contact-box button, .vp-public-contact-box a { min-height: 36px; box-sizing: border-box; }
+}

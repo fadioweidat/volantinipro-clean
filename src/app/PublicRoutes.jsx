@@ -34,14 +34,14 @@ const ServiceBusinessPage = preloadablePage(() => import("../pages/public/Servic
 const MilanoLandingPage = preloadablePage(() => import("../pages/public/MilanoLandingPage.jsx").then(m => ({ default: m.MilanoLandingPage })));
 const PricesPage = preloadablePage(() => import("../pages/public/SeoLandingPages.jsx").then(m => ({ default: m.PricesPage })));
 const CityLandingPage = preloadablePage(() => import("../pages/public/SeoLandingPages.jsx").then(m => ({ default: m.CityLandingPage })));
-const SupplierLandingPage = lazy(() => import("../pages/public/SupplierLandingPage.jsx").then(m => ({ default: m.SupplierLandingPage })));
+const SupplierLandingPage = preloadablePage(() => import("../pages/public/SupplierLandingPage.jsx").then(m => ({ default: m.SupplierLandingPage })));
 
 export function preloadMarketingPage(page) {
   const pages = { home: HomePage, privacy: LegalPage, terms: LegalPage, cookie: LegalPage,
     quick: QuickQuotePage, consultant: ConsultantPage, preventivo: ServiceCenter,
     'service-door-to-door': ServiceDoorToDoorPage, 'service-hand-to-hand': ServiceHandToHandPage,
     'service-business': ServiceBusinessPage, 'milano-landing': MilanoLandingPage,
-    [PRICES_PAGE_KEY]: PricesPage, ...Object.fromEntries(CITY_PAGE_KEYS.map((key) => [key, CityLandingPage])) };
+    'supplier-landing': SupplierLandingPage, [PRICES_PAGE_KEY]: PricesPage, ...Object.fromEntries(CITY_PAGE_KEYS.map((key) => [key, CityLandingPage])) };
   if (!Object.hasOwn(pages, page)) throw new Error('Unknown prerendered page');
   return pages[page].preload();
 }
@@ -108,8 +108,8 @@ export function PublicRoutes({ page, data, setData, goTo, prefillPatch }) {
   return (
     <Suspense fallback={<RouteLoadingFallback />}>
       <div className={`configurator-assistant-layout${isConfiguratorStep && assistantOpen ? " configurator-assistant-layout--open" : ""}`}>{content}</div>
-      {showFooter && <Footer onNav={goTo} onHowItWorks={() => { goTo("home"); setTimeout(() => document.getElementById("come-funziona")?.scrollIntoView({ behavior: "smooth" }), 150); }} />}
       {isConfiguratorStep && !assistantAllowed && <PublicContactBox compactOnMobile={page === "step2"} />}
+      {showFooter && <Footer onNav={goTo} onHowItWorks={() => { goTo("home"); setTimeout(() => document.getElementById("come-funziona")?.scrollIntoView({ behavior: "smooth" }), 150); }} />}
       {isConfiguratorStep && assistantAllowed && <InlineHelpCta expanded={assistantOpen} onAsk={() => setAssistantOpen(true)} />}
       {isConfiguratorStep && assistantAllowed && <QuoteAssistantPanel open={assistantOpen} onClose={() => setAssistantOpen(false)} page={page} context={assistantContext} quickQuestions={quickQuestionsForPage(page, assistantContext)} />}
     </Suspense>

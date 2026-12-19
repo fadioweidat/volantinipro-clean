@@ -7,6 +7,7 @@ import path from "node:path";
 import { resolveAppRoute } from "../src/app/routeResolution.js";
 import { SERVICE_PAGE_CONTENT, doorToDoorContent, handToHandContent, businessContent } from "../src/lib/seo/servicePagesContent.js";
 import { services } from "../src/components/home/ServicesSection.jsx";
+import { getPageJsonLd, organizationJsonLd } from "../src/lib/seo/structuredData.js";
 
 const root = path.resolve(import.meta.dirname, "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
@@ -74,19 +75,20 @@ test("SeoMeta.jsx: title/description unici per le 3 pagine servizio, diversi tra
   assert.match(src, /"service-business":\s*\[/);
   const titles = new Set([
     "Distribuzione Volantini con GPS e Report | VolantiniPro",
-    "Distribuzione Volantini Door to Door | VolantiniPro",
+    "Volantinaggio porta a porta Milano | VolantiniPro",
     "Volantinaggio Hand to Hand e distribuzione a mano",
     "Distribuzione Volantini Business | VolantiniPro",
   ]);
   assert.equal(titles.size, 4, "i 4 title (home + 3 servizi) devono essere tutti diversi tra loro");
 });
 
-test("SeoMeta.jsx: le 3 pagine servizio sono in BREADCRUMB_PAGES e ricevono FAQPage/Service dedicati da SERVICE_PAGE_CONTENT", () => {
-  const src = read("src/layouts/public/SeoMeta.jsx");
-  assert.match(src, /BREADCRUMB_PAGES = new Set\(\[.*\.\.\.SERVICE_PAGE_IDS/);
-  assert.match(src, /import \{ SERVICE_PAGE_CONTENT \} from "\.\.\/\.\.\/lib\/seo\/servicePagesContent\.js"/);
-  assert.match(src, /const servicePageContent = CONTENT_PAGES\[page\]/);
-  assert.match(src, /"@type": "Service",\s*\n\s*name: servicePageContent\.h1/);
+test("JSON-LD pagine servizio: BreadcrumbList Home > Servizi > servizio, FAQPage/Service da SERVICE_PAGE_CONTENT", () => {
+  for (const [page, content] of Object.entries(SERVICE_PAGE_CONTENT)) {
+    const ld = getPageJsonLd(page);
+    assert.deepEqual(ld.breadcrumb.itemListElement.map((i) => i.name), ["Home", "Servizi", content.shortName], page);
+    assert.equal(ld.services.name, content.h1, page);
+    assert.deepEqual(ld.faqpage.mainEntity.map((q) => q.acceptedAnswer.text), content.faqs.map((f) => f.a), page);
+  }
 });
 
 test("SeoMeta.jsx: isPrivatePage non intercetta le pagine servizio (nessun noindex accidentale)", () => {

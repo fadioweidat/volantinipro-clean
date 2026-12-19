@@ -3,7 +3,7 @@ import { formatFlyersRange } from "../../../../lib/pricing/handToHandPricing.js"
 import { Step1Icon } from "../../../../components/Step1Icon.jsx";
 import { C, F } from "../../../../lib/constants.js";
 
-export function Step4PricingSummaryPanel({ tLabel, baseCost, h2hDetail = null, serviceExtras, disc, smartPairingDiscount, data, urgencySurchargePctLabel, urgSurch, subDiscPct, planDiscountAmount, isQuick, total, flyerQty, svcType, kpis, totF, isMultiZoneQuote = false, printingExtra, printingEstimatedPrice, printPriceKnown = true, printingSelected = false, printingLinePrice = 0, artworkRequired = false, artworkSelected = false, graphicLinePrice = 0, graphicServicePrice = 79, grandTotal, eur }) {
+export function Step4PricingSummaryPanel({ tLabel, baseCost, h2hDetail = null, serviceExtras, disc, smartPairingDiscount, data, urgencySurchargePctLabel, urgSurch, subDiscPct, planDiscountAmount, isQuick, total, flyerQty, svcType, kpis, totF, isMultiZoneQuote = false, printingExtra, printingEstimatedPrice, printPriceKnown = true, printingSelected = false, printingLinePrice = 0, artworkRequired = false, artworkSelected = false, graphicLinePrice = 0, graphicServicePrice = 79, grandTotal, vatSummary = null, eur }) {
   const extrasSubtotal = (serviceExtras || []).reduce((sum, e) => {
     const n = typeof e.raw === "number" ? e.raw : Number(String(e.v || "").replace(/[^0-9.,-]/g, "").replace(",", "."));
     return sum + (Number.isFinite(n) ? n : 0);
@@ -12,13 +12,13 @@ export function Step4PricingSummaryPanel({ tLabel, baseCost, h2hDetail = null, s
   const stampaLabel = printingSelected ? (printPriceKnown ? `~${eur(printingLinePrice)} · indicativa` : "Da verificare") : "Non inclusa";
   const graficaLabel = (artworkRequired && artworkSelected) ? eur(graphicLinePrice) : (artworkRequired ? "Non inclusa" : "Non inclusa / €0");
   const row5 = (label, value, opts = {}) => (
-    <div style={{ display: "flex", justifyContent: "space-between", paddingBottom: 5, borderBottom: "1px solid rgba(255,255,255,.04)" }}>
+    <div className="vp-step4-price-row" style={{ display: "flex", justifyContent: "space-between", paddingBottom: 5, borderBottom: "1px solid rgba(255,255,255,.04)" }}>
       <span style={{ fontFamily: F.sans, fontSize: 12, color: "rgba(255,255,255,.5)", fontWeight: opts.strong ? 800 : 400 }}>{label}</span>
       <span style={{ fontFamily: F.sans, fontSize: 12, fontWeight: opts.strong ? 800 : 600, color: opts.dim ? "rgba(255,255,255,.4)" : "rgba(255,255,255,.78)" }}>{value}</span>
     </div>
   );
   return (
-    <>
+    <div className="vp-step4-price-panel">
       {/* Price breakdown */}
             <div style={{
             display: "flex",
@@ -26,7 +26,7 @@ export function Step4PricingSummaryPanel({ tLabel, baseCost, h2hDetail = null, s
             gap: 6,
             marginBottom: 12
           }}>
-              <div style={{
+              <div className="vp-step4-price-row" style={{
               display: "flex",
               justifyContent: "space-between",
               paddingBottom: 5,
@@ -52,7 +52,7 @@ export function Step4PricingSummaryPanel({ tLabel, baseCost, h2hDetail = null, s
               l,
               v,
               c
-            }) => <div key={l} style={{
+            }) => <div key={l} className="vp-step4-price-row" style={{
               display: "flex",
               justifyContent: "space-between",
               paddingBottom: 5,
@@ -70,7 +70,7 @@ export function Step4PricingSummaryPanel({ tLabel, baseCost, h2hDetail = null, s
                 color: c
               }}>{v}</span>
                 </div>)}
-              {disc > 0 && <div style={{
+              {disc > 0 && <div className="vp-step4-price-row" style={{
               display: "flex",
               justifyContent: "space-between",
               paddingBottom: 5,
@@ -91,7 +91,7 @@ export function Step4PricingSummaryPanel({ tLabel, baseCost, h2hDetail = null, s
                 color: C.green
               }}>-{eur(smartPairingDiscount)}</span>
                 </div>}
-              {data.urgency === "urgent" && <div style={{
+              {data.urgency === "urgent" && <div className="vp-step4-price-row" style={{
               display: "flex",
               justifyContent: "space-between",
               paddingBottom: 5,
@@ -112,7 +112,7 @@ export function Step4PricingSummaryPanel({ tLabel, baseCost, h2hDetail = null, s
                 color: C.red
               }}>+{eur(urgSurch)}</span>
                 </div>}
-              {subDiscPct > 0 && <div style={{
+              {subDiscPct > 0 && <div className="vp-step4-price-row" style={{
               display: "flex",
               justifyContent: "space-between",
               paddingBottom: 5,
@@ -162,7 +162,7 @@ export function Step4PricingSummaryPanel({ tLabel, baseCost, h2hDetail = null, s
             }}>
                 {isQuick ? "Stima investimento" : "Il tuo investimento"}
               </div>
-              <div style={{
+              <div className="vp-step4-price-row" style={{
               display: "flex",
               justifyContent: "space-between",
               alignItems: "baseline",
@@ -173,7 +173,7 @@ export function Step4PricingSummaryPanel({ tLabel, baseCost, h2hDetail = null, s
                 fontSize: 12,
                 color: "rgba(255,255,255,.55)"
               }}>{isQuick ? "Stima totale" : "Totale"}</span>
-                <span style={{
+                <span className="vp-step4-investment-total" style={{
                 fontFamily: F.serif,
                 fontSize: 38,
                 fontWeight: 900,
@@ -189,7 +189,7 @@ export function Step4PricingSummaryPanel({ tLabel, baseCost, h2hDetail = null, s
               paddingTop: 10,
               borderTop: "1px solid rgba(255,255,255,0.08)"
             }}>
-                <div style={{
+                <div className="vp-step4-price-row" style={{
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "baseline"
@@ -208,7 +208,7 @@ export function Step4PricingSummaryPanel({ tLabel, baseCost, h2hDetail = null, s
                     {h2hDetail ? eur(h2hDetail.rate) : flyerQty > 0 ? eur(total / flyerQty * 1000) : "—"}
                   </span>
                 </div>
-                {svcType === "d2d" && (kpis.families ?? totF) > 0 && <div style={{
+                {svcType === "d2d" && (kpis.families ?? totF) > 0 && <div className="vp-step4-price-row" style={{
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "baseline"
@@ -227,7 +227,7 @@ export function Step4PricingSummaryPanel({ tLabel, baseCost, h2hDetail = null, s
                       {eur(total / (kpis.families ?? totF))}
                     </span>
                   </div>}
-                <div style={{
+                <div className="vp-step4-price-row" style={{
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "baseline"
@@ -236,14 +236,15 @@ export function Step4PricingSummaryPanel({ tLabel, baseCost, h2hDetail = null, s
                   fontFamily: F.sans,
                   fontSize: 11,
                   color: "rgba(255,255,255,.42)"
-                }}>IVA 22% (esclusa)</span>
+                }}>IVA {vatSummary?.ratePct ?? 22}% (esclusa)</span>
                   <span style={{
                   fontFamily: F.sans,
                   fontSize: 11,
                   fontWeight: 600,
                   color: "rgba(255,255,255,.5)"
-                }}>+{eur(total * 0.22)}</span>
+                }}>+{eur(vatSummary ? vatSummary.vatAmount : total * 0.22)}</span>
                 </div>
+                {vatSummary && row5("Totale IVA inclusa", eur(vatSummary.gross), { strong: true })}
               </div>
             </div>
 
@@ -282,6 +283,6 @@ export function Step4PricingSummaryPanel({ tLabel, baseCost, h2hDetail = null, s
                 color: "rgba(255,255,255,.75)"
               }}>{printPriceKnown ? `~${eur(printingEstimatedPrice)}` : "Da verificare"}</span>
               </div>}
-    </>
+    </div>
   );
 }

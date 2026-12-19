@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import PublicNavLink from '../src/components/common/PublicNavLink.jsx';
 
 function event(overrides = {}) {
@@ -38,4 +39,14 @@ test('links without SPA handlers remain native and preserve styling/accessibilit
   assert.deepEqual(link.props.style, {textDecoration:'none', color:'orange'});
   assert.equal(link.props['aria-label'], 'Privacy');
   assert.equal(link.props.children, 'Privacy');
+});
+
+test('2026-12-18: "Configura la tua campagna" punta a /preventivo in menu e footer; "Scopri come funziona" a /#come-funziona', () => {
+  const html = fs.readFileSync(new URL('../dist/index.html', import.meta.url), 'utf8');
+  const hrefs = [...html.matchAll(/<a[^>]*href="([^"]+)"[^>]*>(?:<[^>]+>)*Configura la tua campagna/g)].map((m) => m[1]);
+  assert.ok(hrefs.length >= 2, 'menu + footer');
+  assert.deepEqual([...new Set(hrefs)], ['/preventivo']);
+  assert.match(html, /href="\/#come-funziona"[^>]*>Scopri come funziona/);
+  assert.doesNotMatch(html, /href="\/analisi-campagna"/);
+  assert.doesNotMatch(fs.readFileSync(new URL('../src/components/home/Footer.jsx', import.meta.url), 'utf8'), /'\/configuratore'/);
 });

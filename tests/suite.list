@@ -244,6 +244,7 @@ tests/auth_redirect_preview_qa.test.mjs
 tests/dual_role_admin_customer.test.mjs
 tests/seo_homepage_contact.test.mjs
 tests/seo_city_meta_v2.test.mjs
+tests/gps_admin_real_names_contract.test.mjs
 tests/configurator_switch_qty_tier_20261117.test.mjs
 tests/pricing_hinterland_anchors_20261117.test.mjs
 tests/quick_quote_istat_density_20261117.test.mjs
@@ -263,3 +264,9 @@ tests/pdf_no_zero_placeholders_20261123.test.mjs
 tests/step4_persons_istat_20261123.test.mjs
 tests/step4_population_consistency.test.mjs
 tests/quote_request_email_delivery_p2.test.mjs
+tests/audit_urgent_quick_quote_20261204.test.mjs
+tests/step2_civic_fallback_20261204.test.mjs
+tests/step2_multi_pv_audit_20261204.test.mjs
+tests/multi_pv_pdf_completeness_20261204.test.mjs
+tests/mobile_layout_audit_20261204.test.mjs
+tests/mobile_final_polish_20261204.test.mjs

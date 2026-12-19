@@ -1,60 +1,16 @@
 import { SITE_URL, getRouteMetadata } from '../../lib/seo/routePolicy.js';
 import React, { useEffect } from "react";
-import { SUPPORT_EMAIL, SUPPORT_PHONE_DISPLAY } from "../../lib/contactConfig.js";
-import { faqs } from "../../components/home/FAQSection.jsx";
 import { services } from "../../components/home/ServicesSection.jsx";
-import { SERVICE_PAGE_CONTENT } from "../../lib/seo/servicePagesContent.js";
-import { milanoLandingContent } from "../../lib/seo/milanoLandingContent.js";
-import { CITY_PAGES } from "../../lib/seo/cityPagesData.js";
-import { pricesPageContent } from "../../lib/seo/pricesPageContent.js";
-import { SERVED_CITIES } from "../../lib/seo/seoLandingRoutes.js";
-import { getDoorToDoorCampaignMinimum } from "../../lib/pricing/homepagePricing.js";
+import { getPageJsonLd, homeServicesJsonLd } from "../../lib/seo/structuredData.js";
 
 // TICKET — SEO TECNICO + GOOGLE + AI SEARCH: title/description/canonical/OG/
-// Twitter/robots per pagina + JSON-LD (Organization/WebSite sempre,
-// FAQPage/Service solo in home, BreadcrumbList sulle pagine interne).
-// La stessa policy alimenta l'HTML generato al build e questi aggiornamenti
-// dopo la navigazione SPA. Il canonical iniziale resta quello definitivo.
+// Twitter/robots per pagina. Il JSON-LD viene da src/lib/seo/structuredData.js,
+// la stessa funzione che il prerender scrive nell'HTML iniziale
+// (scripts/prerender-seo.mjs): qui si aggiorna solo dopo la navigazione SPA.
 
-
-
-const SERVICE_AREA = { "@type": "AdministrativeArea", name: "Lombardia" };
-const SERVICE_PAGE_IDS = Object.keys(SERVICE_PAGE_CONTENT);
-
-// Pagine "servizio/locali" che condividono lo stesso shape {h1, intro, faqs}
-// per il FAQPage/Service JSON-LD (vedi sotto) — le 3 pagine servizio +
-// la pagina locale pilota Milano (TICKET SEO LOCAL PAGE PILOTA MILANO).
-const CONTENT_PAGES = { ...SERVICE_PAGE_CONTENT, "milano-landing": milanoLandingContent };
-
-// Pagine interne "di contenuto" (non home, non private): ricevono un
-// BreadcrumbList Home > Pagina, coerente con FASE 5 del ticket.
-const BREADCRUMB_PAGES = new Set(["quick", "consultant", "preventivo", "privacy", "terms", "cookie", ...SERVICE_PAGE_IDS, "milano-landing"]);
-
-// Pagine prezzi e citta' (2026-10-25): Service con area servita e prezzo
-// minimo reale del motore (nessun LocalBusiness finche' non ci sono sede e
-// P.IVA reali), FAQPage dalle FAQ visibili, BreadcrumbList.
-const minimumOffer = (minPrice) => ({
-  "@type": "Offer",
-  priceCurrency: "EUR",
-  priceSpecification: { "@type": "PriceSpecification", minPrice, priceCurrency: "EUR", valueAddedTaxIncluded: false },
-});
-const cityPlace = (name) => ({ "@type": "City", name, containedInPlace: { "@type": "AdministrativeArea", name: "Lombardia" } });
-function seoLandingJsonLd(page, siteUrl) {
-  const provider = { "@type": "Organization", name: "VolantiniPro", url: siteUrl };
-  if (page === pricesPageContent.pageKey) {
-    return {
-      faqs: pricesPageContent.faqs,
-      service: { "@type": "Service", name: "Distribuzione volantini porta a porta", serviceType: "Distribuzione volantini", description: pricesPageContent.intro, provider,
-        areaServed: SERVED_CITIES.map((c) => cityPlace(c.name)), offers: minimumOffer(getDoorToDoorCampaignMinimum()) },
-    };
-  }
-  const city = CITY_PAGES[page];
-  if (!city) return null;
-  return {
-    faqs: city.faqs,
-    service: { "@type": "Service", name: city.h1, serviceType: "Distribuzione volantini", description: city.intro, provider,
-      areaServed: cityPlace(city.facts.name), offers: minimumOffer(city.facts.minimum) },
-  };
+/** Blocchi JSON-LD della pagina (anche per il prerender, via seo-render.jsx). */
+export function pageJsonLd(page) {
+  return getPageJsonLd(page, { homeServices: page === "home" ? homeServicesJsonLd(services) : null });
 }
 
 function setMeta(selector, attr, value) {
@@ -93,19 +49,6 @@ function setJsonLd(id, data) {
   el.textContent = JSON.stringify({ "@context": "https://schema.org", ...data });
 }
 
-function organizationJsonLd(siteUrl) {
-  const org = {
-    "@type": "Organization",
-    name: "VolantiniPro",
-    url: siteUrl,
-    logo: `${siteUrl}/favicon.png`,
-    email: SUPPORT_EMAIL,
-    telephone: SUPPORT_PHONE_DISPLAY,
-    vatID: "IT04856200615",
-  };
-  return org;
-}
-
 export function SeoMeta({ page }) {
   useEffect(() => {
     const metadata = getRouteMetadata(window.location.pathname);
@@ -125,90 +68,16 @@ export function SeoMeta({ page }) {
     setMeta('meta[property="og:url"]', "content", canonicalUrl || `${siteUrl}${window.location.pathname}`);
     setMeta('meta[property="og:locale"]', "content", "it_IT");
 
-    setMeta('meta[name="twitter:card"]', "content", "summary");
+    // Immagine social 1200x630 (public/og-default.png), uguale su tutte le pagine pubbliche.
+    setMeta('meta[property="og:image"]', "content", `${siteUrl}/og-default.png`);
+    setMeta('meta[name="twitter:card"]', "content", "summary_large_image");
+    setMeta('meta[name="twitter:image"]', "content", `${siteUrl}/og-default.png`);
     setMeta('meta[name="twitter:title"]', "content", title);
     setMeta('meta[name="twitter:description"]', "content", description);
 
     setMeta('meta[name="robots"]', "content", metadata.robots);
 
-    // JSON-LD — Organization + WebSite sempre presenti (identità del sito,
-    // dati reali confermati: nessun indirizzo fisico inventato, nessun
-    // LocalBusiness senza dati aziendali reali disponibili).
-    setJsonLd("organization", organizationJsonLd(siteUrl));
-    setJsonLd("website", { "@type": "WebSite", name: "VolantiniPro", url: siteUrl });
-
-    // FAQPage + Service: in home (tutti i servizi + tutte le FAQ home) o su
-    // una delle 3 pagine servizio o sulla pagina locale Milano (solo il
-    // proprio Service + le proprie FAQ brevi) — sempre dalla stessa fonte
-    // del contenuto realmente visibile (FAQSection.jsx/ServicesSection.jsx
-    // per la home, src/lib/seo/servicePagesContent.js e
-    // milanoLandingContent.js per le pagine servizio/locali, la stessa
-    // fonte usata da ServicePages.jsx per il rendering), mai testo duplicato
-    // o inventato "per AI".
-    const servicePageContent = CONTENT_PAGES[page];
-    if (page === "home") {
-      setJsonLd("faqpage", {
-        "@type": "FAQPage",
-        mainEntity: faqs.map((f) => ({
-          "@type": "Question",
-          name: f.q,
-          acceptedAnswer: { "@type": "Answer", text: f.a },
-        })),
-      });
-      setJsonLd("services", {
-        "@type": "ItemList",
-        itemListElement: services.map((s, i) => ({
-          "@type": "ListItem",
-          position: i + 1,
-          item: {
-            "@type": "Service",
-            name: s.title,
-            description: [s.subtitle, ...s.bullets].join(" — "),
-            provider: { "@type": "Organization", name: "VolantiniPro", url: siteUrl },
-            areaServed: SERVICE_AREA,
-          },
-        })),
-      });
-    } else if (servicePageContent) {
-      setJsonLd("faqpage", {
-        "@type": "FAQPage",
-        mainEntity: servicePageContent.faqs.map((f) => ({
-          "@type": "Question",
-          name: f.q,
-          acceptedAnswer: { "@type": "Answer", text: f.a },
-        })),
-      });
-      setJsonLd("services", {
-        "@type": "Service",
-        name: servicePageContent.h1,
-        description: servicePageContent.intro,
-        provider: { "@type": "Organization", name: "VolantiniPro", url: siteUrl },
-        areaServed: SERVICE_AREA,
-      });
-    } else if (seoLandingJsonLd(page, siteUrl)) {
-      const landing = seoLandingJsonLd(page, siteUrl);
-      setJsonLd("faqpage", {
-        "@type": "FAQPage",
-        mainEntity: landing.faqs.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })),
-      });
-      setJsonLd("services", landing.service);
-    } else {
-      setJsonLd("faqpage", null);
-      setJsonLd("services", null);
-    }
-
-    // BreadcrumbList: solo pagine interne di contenuto, mai su home/private.
-    if (BREADCRUMB_PAGES.has(page) || seoLandingJsonLd(page, siteUrl)) {
-      setJsonLd("breadcrumb", {
-        "@type": "BreadcrumbList",
-        itemListElement: [
-          { "@type": "ListItem", position: 1, name: "Home", item: siteUrl },
-          { "@type": "ListItem", position: 2, name: title.split(" | ")[0], item: canonicalUrl },
-        ],
-      });
-    } else {
-      setJsonLd("breadcrumb", null);
-    }
+    for (const [id, data] of Object.entries(pageJsonLd(page))) setJsonLd(id, data);
   }, [page]);
   return null;
 }

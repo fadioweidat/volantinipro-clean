@@ -401,7 +401,7 @@ export function Navbar({
       display: "grid",
       gap: 6
     }}>
-          <button className="vb" onClick={() => go("step1")} style={{
+          <button className="vb" onClick={() => go("preventivo")} style={{
         minHeight: 48,
         borderRadius: 8,
         border: "none",

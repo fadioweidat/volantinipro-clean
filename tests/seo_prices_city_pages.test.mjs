@@ -14,6 +14,9 @@ import { pricesPageContent } from "../src/lib/seo/pricesPageContent.js";
 import { SEO_ROUTES, getRouteMetadata } from "../src/lib/seo/routePolicy.js";
 import { CITY_SLUGS, SERVED_ZONE_GROUPS, cityPath, seoLandingPageForPath } from "../src/lib/seo/seoLandingRoutes.js";
 import { resolveAppRoute } from "../src/app/routeResolution.js";
+import { BOOTSTRAP_RUNTIME_CSS } from "../src/layouts/public/bootstrapLayoutCss.js";
+import { getPageJsonLd, organizationJsonLd } from "../src/lib/seo/structuredData.js";
+import { getDoorToDoorCampaignMinimum } from "../src/lib/pricing/homepagePricing.js";
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
@@ -153,10 +156,11 @@ test("routes: indexable, in the sitemap list, resolved by the app router", () =>
 });
 
 test("structured data: Service with areaServed and real minimum, no LocalBusiness; footer zones", () => {
-  const seo = read("src/layouts/public/SeoMeta.jsx");
-  assert.match(seo, /areaServed: cityPlace\(city\.facts\.name\), offers: minimumOffer\(city\.facts\.minimum\)/);
-  assert.match(seo, /offers: minimumOffer\(getDoorToDoorCampaignMinimum\(\)\)/);
-  assert.doesNotMatch(seo, /"@type":\s*"LocalBusiness"/);
+  const city = getPageJsonLd("city-monza").services;
+  assert.equal(city.areaServed.name, CITY_PAGES["city-monza"].facts.name);
+  assert.equal(city.offers.priceSpecification.minPrice, CITY_PAGES["city-monza"].facts.minimum);
+  assert.equal(getPageJsonLd("prices").services.offers.priceSpecification.minPrice, getDoorToDoorCampaignMinimum());
+  assert.doesNotMatch(JSON.stringify(getPageJsonLd("prices")), /LocalBusiness/);
   const footer = read("src/components/home/Footer.jsx");
   assert.match(footer, /SERVED_ZONE_GROUPS\.map\(\(group\)/);
   assert.match(footer, /\["Prezzi distribuzione volantini", "prices"\],/);
@@ -174,6 +178,6 @@ test("2026-10-28: footer without placeholder links, sans titles, no isolated Hom
 });
 
 test("footer grid has room for 3 link columns (Prodotto, Azienda, Legale) in both CSS sources, zones in their own row", () => {
-  assert.match(read("src/layouts/public/Bootstrap.jsx"), /\.footer-grid\{display:grid;grid-template-columns:1\.35fr repeat\(3,1fr\);gap:40px\}/);
+  assert.match(BOOTSTRAP_RUNTIME_CSS, /\.footer-grid\{display:grid;grid-template-columns:1\.35fr repeat\(3,1fr\);gap:40px\}/);
   assert.match(read("src/styles/app.css"), /\.footer-grid \{\n  display: grid;\n  grid-template-columns: 1\.35fr repeat\(3, 1fr\);/);
 });

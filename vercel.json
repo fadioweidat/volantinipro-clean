@@ -50,6 +50,10 @@
       "destination": "/consulente/index.html"
     },
     {
+      "source": "/lavora-con-noi",
+      "destination": "/lavora-con-noi/index.html"
+    },
+    {
       "source": "/privacy",
       "destination": "/privacy/index.html"
     },

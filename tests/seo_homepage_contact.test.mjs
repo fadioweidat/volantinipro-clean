@@ -7,6 +7,7 @@ import path from "node:path";
 import { metaByPage } from "../src/lib/seo/routePolicy.js";
 import { TERRITORY_MINIMUMS, TERRITORY_TIERS, calculateDistributionZonePrice } from "../src/lib/pricing/distributionPricing.js";
 import { SUPPORT_PHONE_DISPLAY, SUPPORT_PHONE_TEL_HREF } from "../src/lib/contactConfig.js";
+import { getPageJsonLd, organizationJsonLd } from "../src/lib/seo/structuredData.js";
 
 const root = path.resolve(import.meta.dirname, "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
@@ -37,7 +38,8 @@ test("JSON-LD Organization: logo e telefono ufficiale, statico e runtime", () =>
   assert.equal(org.logo, "https://www.volantinipro.it/favicon.png");
   assert.equal(SUPPORT_PHONE_DISPLAY, "+39 351 767 3737");
   assert.equal(SUPPORT_PHONE_TEL_HREF, "tel:+393517673737");
-  assert.match(read("src/layouts/public/SeoMeta.jsx"), /telephone: SUPPORT_PHONE_DISPLAY,/);
+  assert.equal(organizationJsonLd().telephone, SUPPORT_PHONE_DISPLAY);
+  assert.equal(organizationJsonLd().logo, "https://www.volantinipro.it/favicon.png");
 });
 
 test("telefono cliccabile in footer, pagina Contatti e sezione Contatti", () => {

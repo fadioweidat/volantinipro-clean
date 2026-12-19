@@ -284,7 +284,7 @@ export function Step2TerritoryControlsPanel({ simplifiedMilano = false, activeAr
                       fontSize: 13,
                       height: 38
                     }} />
-                    {searchMode !== "cap" && search.trim().length >= 2 && geocodeSuggestions.length === 0 && <button type="button" onClick={() => searchNominatimOnSubmit?.(search)} title="Ricerca puntuale solo su richiesta" style={{ background: "rgba(56,189,248,.15)", color: "#7DD3FC", border: "1px solid rgba(56,189,248,.35)", borderRadius: 7, padding: "6px 9px", cursor: "pointer", fontSize: 11, whiteSpace: "nowrap" }}>Cerca</button>}
+                    {searchMode !== "cap" && search.trim().length >= 2 && (geocodeSuggestions.length === 0 || (requestedCivicNumber(search) && !geocodeSuggestions.some(c => matchesRequestedCivic(search, c) && (detectSearchIntent(search).parentComune !== "Milano" || isGeocoderResultInMilanoComune(c))))) && <button type="button" onClick={() => searchNominatimOnSubmit?.(search)} title="Ricerca puntuale solo su richiesta" style={{ background: "rgba(56,189,248,.15)", color: "#7DD3FC", border: "1px solid rgba(56,189,248,.35)", borderRadius: 7, padding: "6px 9px", cursor: "pointer", fontSize: 11, whiteSpace: "nowrap" }}>Cerca</button>}
                     {search && <button onClick={() => {
                       setSearch("");
                       setDropOpen(false);
@@ -362,7 +362,7 @@ export function Step2TerritoryControlsPanel({ simplifiedMilano = false, activeAr
                         fontFamily: F.sans,
                         fontSize: 12,
                         color: "rgba(255,255,255,.35)"
-                      }}>Nessun risultato Mapbox. Premi Invio per una ricerca puntuale OpenStreetMap.</div>;
+                      }}>{addressSearchError || "Nessun risultato Mapbox. Premi Cerca per una ricerca puntuale OpenStreetMap."}</div>;
                     }
                     const searchIntent = detectSearchIntent(search);
                     const addressIntentInMilano = searchIntent.intent === "address" && searchIntent.parentComune === "Milano";
@@ -402,7 +402,7 @@ export function Step2TerritoryControlsPanel({ simplifiedMilano = false, activeAr
                           color: "#FBBF24",
                           marginBottom: 8
                         }}>
-                            Indirizzo non trovato a Milano. Controlla il nome della via.
+                            {addressSearchError || "Nessun civico esatto trovato a Milano. Premi Cerca per la ricerca puntuale."}
                           </div>
                           <div style={{
                           display: "flex",

@@ -252,9 +252,10 @@ test('WhyDifferentSection: la card di rimando non duplica i bullet di dettaglio 
     assert.equal(teaserBullets.length, 2);
     assert.equal(detailBullets.length, 10);
     for (const b of teaserBullets) assert.ok(!detailBullets.includes(b), 'bullet duplicato: ' + b);
-    // Rimando: link reale al flusso (rotta canonica); il target ancora esiste nella sezione dual.
+    // 2026-12-18 (SEO): /analisi-campagna e' un'app noindex; "Scopri come funziona" porta alla sezione della home.
     assert.equal(FEASIBILITY_PATH, '/analisi-campagna');
-    assert.match(card, /<a class="vpd-cta" href="\/analisi-campagna">Scopri come funziona/);
+    assert.match(card, /<a class="vpd-cta" href="\/#come-funziona">Scopri come funziona/);
+    assert.doesNotMatch(card, /href="\/analisi-campagna"/);
     assert.match(feas, /id="feasibility-home-title"/);
   });
 });

@@ -2,6 +2,7 @@ import React from "react";
 import PublicNavLink from '../../components/common/PublicNavLink.jsx';
 import { C, F } from "../../lib/constants.js";
 import Button from "../../components/ui/Button.jsx";
+import Breadcrumbs from "../../components/seo/Breadcrumbs.jsx";
 import { milanoLandingContent as content } from "../../lib/seo/milanoLandingContent.js";
 import { BusinessRequestLink, CityNumbersSection, CityPriceTable } from "./SeoLandingPages.jsx";
 import NearbyCityLinks from "../../components/common/NearbyCityLinks.jsx";
@@ -37,6 +38,7 @@ export function MilanoLandingPage({ onNav }) {
   return (
     <div style={{ minHeight: "100vh", background: C.navyMid, padding: "105px 24px 80px" }}>
       <div style={{ maxWidth: 860, margin: "0 auto" }}>
+        <Breadcrumbs page="milano-landing" onNav={onNav} />
         {/* Hero */}
         <div style={{ fontFamily: F.sans, fontSize: 10, fontWeight: 800, color: C.orange, letterSpacing: ".14em", textTransform: "uppercase", marginBottom: 12 }}>
           Distribuzione volantini locale

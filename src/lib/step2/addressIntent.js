@@ -190,3 +190,30 @@ export function getZoneVerdict(input) {
   const rule = ZONE_VERDICT_RULES.find(item => result.score >= item.min) || ZONE_VERDICT_RULES[ZONE_VERDICT_RULES.length - 1];
   return { ...rule, ...result };
 }
+
+// Structured lookup only for a complete Milano civic. Other queries retain
+// their original free-form search (including non-Milano and street-only).
+export function buildExplicitNominatimParams(query) {
+  const submitted = String(query || '').trim();
+  const params = new URLSearchParams({countrycodes:'it', 'accept-language':'it', format:'json', addressdetails:'1', limit:'5'});
+  const number = requestedCivicNumber(submitted);
+  if (number && detectSearchIntent(submitted).parentComune === 'Milano') {
+    const street = requestedStreetAndNumberSegment(submitted).replace(/\s\d+(?:\s*[\/-]\s*[a-z0-9]+|[a-z])?\s*$/i, '').trim();
+    if (street) {
+      params.set('street', number + ' ' + street);
+      params.set('city', 'Milano');
+      return params;
+    }
+  }
+  params.set('q', submitted);
+  return params;
+}
+
+// Some Nominatim objects carry a house number even when the object type is
+// a shop or building. Use real address components, never a guessed civic.
+export function hasExplicitCivicComponents(row) {
+  const a = row?.address || {};
+  const type = row?.addresstype || row?.type || row?.class || '';
+  if (isNilLikePlaceType(type) || /^(city|town|village|municipality|administrative|place|road|street|highway)$/i.test(type)) return false;
+  return Boolean(String(a.house_number || '').trim() && String(a.road || a.pedestrian || a.footway || a.path || '').trim());
+}

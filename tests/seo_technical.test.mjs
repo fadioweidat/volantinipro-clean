@@ -10,6 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { faqs } from "../src/components/home/FAQSection.jsx";
 import { services } from "../src/components/home/ServicesSection.jsx";
+import { getPageJsonLd, organizationJsonLd } from "../src/lib/seo/structuredData.js";
 
 const root = path.resolve(import.meta.dirname, "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
@@ -45,13 +46,20 @@ test("sitemap.xml: dominio di produzione, solo URL pubbliche, nessuna route priv
 test("index.html: title/description/canonical/OG/Twitter/JSON-LD statici presenti, coerenti con la homepage", () => {
   const src = read("index.html");
   assert.match(src, /<html lang="it">/);
-  assert.match(src, /<title>Volantinaggio e distribuzione volantini \| VolantiniPro<\/title>/);
+  assert.match(src, /<title>Distribuzione volantini Milano e Lombardia \| VolantiniPro<\/title>/);
   assert.match(src, /<meta name="description" content="Distribuzione volantini a Milano e in Lombardia: prezzi chiari da €120, dati ISTAT reali e tracciamento GPS opzionale. Calcola il preventivo online e scarica il PDF\." \/>/);
   assert.match(src, /<link rel="canonical" href="https:\/\/www\.volantinipro\.it\/" \/>/);
-  assert.match(src, /<meta property="og:title" content="Volantinaggio e distribuzione volantini \| VolantiniPro" \/>/);
+  assert.match(src, /<meta property="og:title" content="Distribuzione volantini Milano e Lombardia \| VolantiniPro" \/>/);
   assert.match(src, /<meta property="og:description"/);
   assert.match(src, /<meta property="og:url" content="https:\/\/www\.volantinipro\.it\/" \/>/);
-  assert.match(src, /<meta name="twitter:card" content="summary" \/>/);
+  assert.match(src, /<meta name="twitter:card" content="summary_large_image" \/>/);
+  assert.match(src, /<meta property="og:image" content="https:\/\/www\.volantinipro\.it\/og-default\.png" \/>/);
+  assert.match(src, /<meta property="og:image:width" content="1200" \/>/);
+  assert.match(src, /<meta property="og:image:height" content="630" \/>/);
+  assert.match(src, /<meta name="twitter:image" content="https:\/\/www\.volantinipro\.it\/og-default\.png" \/>/);
+  const png = fs.readFileSync(path.join(root, "public/og-default.png"));
+  assert.equal(png.readUInt32BE(16), 1200, "og-default.png larghezza");
+  assert.equal(png.readUInt32BE(20), 630, "og-default.png altezza");
   assert.match(src, /<link rel="manifest" href="\/manifest\.webmanifest" \/>/);
   const jsonLdBlocks = [...src.matchAll(/<script type="application\/ld\+json"[^>]*>\s*([\s\S]*?)\s*<\/script>/g)].map((m) => JSON.parse(m[1]));
   assert.ok(jsonLdBlocks.some((b) => b["@type"] === "Organization" && b.name === "VolantiniPro" && b.url === "https://www.volantinipro.it/" && b.email === "info@volantinipro.it"), "manca JSON-LD Organization statico coerente");
@@ -72,9 +80,8 @@ test("index.html: gli script JSON-LD statici (organization/website) portano lo s
   const src = read("index.html");
   assert.match(src, /<script type="application\/ld\+json" data-seo-jsonld="organization">/);
   assert.match(src, /<script type="application\/ld\+json" data-seo-jsonld="website">/);
+  assert.deepEqual(Object.keys(getPageJsonLd("home")), ["organization", "website", "services", "faqpage", "breadcrumb"]);
   const seoMetaSrc = read("src/layouts/public/SeoMeta.jsx");
-  assert.match(seoMetaSrc, /setJsonLd\("organization"/);
-  assert.match(seoMetaSrc, /setJsonLd\("website"/);
   assert.match(seoMetaSrc, /querySelector\(`script\[data-seo-jsonld="\$\{id\}"\]`\)/);
 });
 
@@ -96,49 +103,47 @@ test('SEO metadata policy keeps canonical host stable and private paths noindex'
  const source=read('src/layouts/public/SeoMeta.jsx'); assert.match(source,/getRouteMetadata\(window.location.pathname\)/); assert.match(source,/const siteUrl = SITE_URL/);
 });
 
-test("SeoMeta.jsx: nessun dato di contatto hardcoded, riusa contactConfig.js", () => {
-  const src = read("src/layouts/public/SeoMeta.jsx");
-  assert.match(src, /import \{ SUPPORT_EMAIL, SUPPORT_PHONE_DISPLAY \} from "\.\.\/\.\.\/lib\/contactConfig\.js"/);
+test("structuredData.js: nessun dato di contatto hardcoded, riusa contactConfig.js", () => {
+  const src = read("src/lib/seo/structuredData.js");
+  assert.match(src, /import \{ SUPPORT_EMAIL, SUPPORT_PHONE_DISPLAY \} from "\.\.\/contactConfig\.js"/);
   assert.doesNotMatch(src, /"info@volantinipro\.it"/);
-  assert.doesNotMatch(src, /3517673737/);
+  assert.doesNotMatch(src, /3517673737|351 767/);
 });
 
 // ── FAQPage JSON-LD: stessa fonte delle FAQ realmente visibili in home ──
-test("FAQSection.jsx esporta le FAQ, SeoMeta.jsx le usa per FAQPage (nessuna copia duplicata/disallineata)", () => {
+test("Home: niente FAQPage (le risposte dell'accordion non sono nell'HTML finché non si apre); FAQ della home invariate", () => {
   assert.equal(faqs.length, 6);
   for (const f of faqs) {
     assert.ok(f.q && f.q.length > 0);
     assert.ok(f.a && f.a.length > 0);
   }
-  const src = read("src/layouts/public/SeoMeta.jsx");
-  assert.match(src, /import \{ faqs \} from "\.\.\/\.\.\/components\/home\/FAQSection\.jsx"/);
-  assert.match(src, /"@type": "FAQPage"/);
-  assert.match(src, /mainEntity: faqs\.map/);
-  assert.match(src, /if \(page === "home"\)/);
+  assert.equal(getPageJsonLd("home").faqpage, null);
 });
 
-test("FAQPage/Service JSON-LD generati SOLO in home, mai su altre pagine", () => {
-  const src = read("src/layouts/public/SeoMeta.jsx");
-  assert.match(src, /setJsonLd\("faqpage", null\)/);
-  assert.match(src, /setJsonLd\("services", null\)/);
+test("FAQPage/Service JSON-LD solo sulle pagine con FAQ visibili, mai su pagine app/private/legali", () => {
+  for (const page of ["quick", "consultant", "preventivo", "privacy", "terms", "cookie", "step1", "dashboard", undefined]) {
+    assert.equal(getPageJsonLd(page).faqpage, null, String(page));
+    assert.equal(getPageJsonLd(page).services, null, String(page));
+  }
 });
 
 // ── Service JSON-LD: stessa fonte dei servizi realmente visibili in home ─
-test("ServicesSection.jsx esporta i servizi, SeoMeta.jsx li usa per il JSON-LD Service (nessun dato inventato)", () => {
+test("ServicesSection.jsx esporta i servizi, SeoMeta.jsx li usa per il JSON-LD Service (nessun dato inventato)", async () => {
   assert.equal(services.length, 3);
   const titles = services.map((s) => s.title);
   assert.deepEqual(titles, ["Door to Door", "Hand to Hand", "Business Distribution"]);
   const src = read("src/layouts/public/SeoMeta.jsx");
   assert.match(src, /import \{ services \} from "\.\.\/\.\.\/components\/home\/ServicesSection\.jsx"/);
-  assert.match(src, /"@type": "Service"/);
+  assert.match(src, /homeServicesJsonLd\(services\)/);
 });
 
 // ── BreadcrumbList: solo pagine interne, mai su home/pagine private ────
-test("SeoMeta.jsx: BreadcrumbList solo sulle pagine interne di contenuto", () => {
-  const src = read("src/layouts/public/SeoMeta.jsx");
-  assert.match(src, /BREADCRUMB_PAGES = new Set\(\["quick", "consultant", "preventivo", "privacy", "terms", "cookie"/);
-  assert.match(src, /"@type": "BreadcrumbList"/);
-  assert.doesNotMatch(src, /BREADCRUMB_PAGES\.add\("home"\)/);
+test("BreadcrumbList solo sulle pagine interne di contenuto, mai su home/app", () => {
+  assert.equal(getPageJsonLd("home").breadcrumb, null);
+  assert.equal(getPageJsonLd("step1").breadcrumb, null);
+  for (const page of ["quick", "consultant", "preventivo", "privacy", "terms", "cookie", "prices", "city-rho"]) {
+    assert.equal(getPageJsonLd(page).breadcrumb["@type"], "BreadcrumbList", page);
+  }
 });
 
 // ── Nessuna route admin/private nella sitemap o citata come indicizzabile ─

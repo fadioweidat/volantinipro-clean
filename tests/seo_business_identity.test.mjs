@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { getPageJsonLd, organizationJsonLd } from '../src/lib/seo/structuredData.js';
 
 const source = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
@@ -21,11 +22,14 @@ test('public and prerendered pages share the footer without duplicating home', (
 });
 
 test('schema Organization and Service use approved identity and coverage', () => {
-  const seo = source('src/layouts/public/SeoMeta.jsx');
-  assert.match(seo, /vatID: "IT04856200615"/);
-  assert.match(seo, /const SERVICE_AREA = \{ "@type": "AdministrativeArea", name: "Lombardia" \}/);
-  assert.equal((seo.match(/areaServed: SERVICE_AREA/g) || []).length, 2);
-  assert.doesNotMatch(seo, /"@type": "LocalBusiness"/);
+  const org = organizationJsonLd();
+  assert.equal(org.vatID, 'IT04856200615');
+  assert.equal(org.address, undefined);
+  for (const page of ['service-door-to-door', 'service-hand-to-hand', 'service-business']) {
+    assert.deepEqual(getPageJsonLd(page).services.areaServed, { '@type': 'AdministrativeArea', name: 'Lombardia' }, page);
+  }
+  const all = JSON.stringify(['home', 'prices', 'milano-landing', 'city-monza'].map((p) => getPageJsonLd(p)));
+  assert.doesNotMatch(all, /LocalBusiness|aggregateRating/);
 });
 
 test('privacy and terms identify the controller and email without company/address', () => {

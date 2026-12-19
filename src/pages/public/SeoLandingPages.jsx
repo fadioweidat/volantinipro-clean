@@ -4,6 +4,7 @@ import React from "react";
 import PublicNavLink from "../../components/common/PublicNavLink.jsx";
 import { C, F } from "../../lib/constants.js";
 import Button from "../../components/ui/Button.jsx";
+import Breadcrumbs from "../../components/seo/Breadcrumbs.jsx";
 import { pricesPageContent as prices } from "../../lib/seo/pricesPageContent.js";
 import { H2H_HOURLY_RATE_EUR, H2H_MIN_HOURS_PER_OUTING } from "../../lib/pricing/handToHandPricing.js";
 import { CITY_PAGES, ISTAT_SOURCE, cityFacts, formatEuro, formatInt, cityPriceQuantities, cityReachSentence } from "../../lib/seo/cityPagesData.js";
@@ -180,6 +181,7 @@ export function PricesPage({ onNav }) {
   return (
     <div style={shell}>
       <div style={inner}>
+        <Breadcrumbs page={prices.pageKey} onNav={onNav} />
         <div style={eyebrow}>Prezzi</div>
         <h1 style={h1Style}>{prices.h1}</h1>
         <p style={introStyle}>{prices.intro}</p>
@@ -262,6 +264,7 @@ export function CityLandingPage({ pageKey, onNav }) {
   return (
     <div style={shell}>
       <div style={inner}>
+        <Breadcrumbs page={pageKey} onNav={onNav} />
         <div style={eyebrow}>Distribuzione volantini locale</div>
         <h1 style={h1Style}>{content.h1}</h1>
         <p style={introStyle}>{content.intro}</p>

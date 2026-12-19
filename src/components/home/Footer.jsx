@@ -36,14 +36,14 @@ function SocialIcon({ type }) {
   );
 }
 
-const publicHrefs = {how:'/#come-funziona', prezzi:'/#prezzi', step1:'/configuratore', 'smart-pairing':'/#smart-pairing', 'milano-landing':'/distribuzione-volantini-milano', consultant:'/consulente', 'lavora-con-noi':'/lavora-con-noi', 'login?context=supplier':'/login?context=supplier', privacy:'/privacy', terms:'/termini', cookie:'/cookie-policy', prices: PRICES_PATH, ...Object.fromEntries(SERVED_CITIES.map((c) => [c.pageKey, c.href]))};
+const publicHrefs = {how:'/#come-funziona', prezzi:'/#prezzi', preventivo:'/preventivo', 'smart-pairing':'/#smart-pairing', 'milano-landing':'/distribuzione-volantini-milano', consultant:'/consulente', 'lavora-con-noi':'/lavora-con-noi', 'login?context=supplier':'/login?context=supplier', privacy:'/privacy', terms:'/termini', cookie:'/cookie-policy', prices: PRICES_PATH, ...Object.fromEntries(SERVED_CITIES.map((c) => [c.pageKey, c.href]))};
 const columns = [
   {
     title: "Prodotto",
     links: [
       ["Come funziona", "how"],
       ["Prezzi", "prezzi"],
-      ["Configura la tua campagna", "step1"],
+      ["Configura la tua campagna", "preventivo"],
       ["Smart Pairing", "smart-pairing"],
       ["Distribuzione volantini a Milano", "milano-landing"],
       ["Prezzi distribuzione volantini", "prices"],
