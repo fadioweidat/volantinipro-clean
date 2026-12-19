@@ -21,7 +21,8 @@ function panelSource(src) {
   const next = rest.search(/\r?\n(?:export )?(?:async )?function /);
   return next === -1 ? src.slice(start) : src.slice(start, start + 10 + next);
 }
-const PANEL = readFileSync(new URL('../src/components/admin/CoverageAdjustmentPanel.jsx', import.meta.url), 'utf8');
+// CRLF -> LF: i controlli cercano blocchi con '\n' (checkout Windows = '\r\n').
+const PANEL = readFileSync(new URL('../src/components/admin/CoverageAdjustmentPanel.jsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 // Rete stradale sintetica: n vie da wayLen m, a distanza crescente dall'origine.
 function syntheticNetwork(n = 200, wayLen = 100) {

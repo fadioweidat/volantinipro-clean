@@ -5,7 +5,11 @@ import { generateQuotePdfBytes } from '../src/lib/pdf/generateQuotePdf.js';
 import { buildQuoteVatSummary } from '../src/lib/pricing/quoteVatSummary.js';
 import { buildMultiPvTerritoryPlan } from '../src/lib/step2/multiPvTerritoryPlan.js';
 
-const decode = bytes => new TextDecoder('windows-1252').decode(bytes);
+// Decodifica windows-1252 esplicita: il PDF usa WinAnsiEncoding (0x80 = €).
+// TextDecoder('windows-1252') in alcune versioni di Node (es. 22.21) lascia
+// i byte 0x80-0x9F come caratteri di controllo e il test non troverebbe "€".
+const CP1252_HIGH = {0x80:'\u20ac',0x82:'\u201a',0x83:'\u0192',0x84:'\u201e',0x85:'\u2026',0x86:'\u2020',0x87:'\u2021',0x88:'\u02c6',0x89:'\u2030',0x8a:'\u0160',0x8b:'\u2039',0x8c:'\u0152',0x8e:'\u017d',0x91:'\u2018',0x92:'\u2019',0x93:'\u201c',0x94:'\u201d',0x95:'\u2022',0x96:'\u2013',0x97:'\u2014',0x98:'\u02dc',0x99:'\u2122',0x9a:'\u0161',0x9b:'\u203a',0x9c:'\u0153',0x9e:'\u017e',0x9f:'\u0178'};
+const decode = bytes => Array.from(bytes, b => CP1252_HIGH[b] ?? String.fromCharCode(b)).join('');
 const strings = page => [...page.matchAll(/\((.*?)\)\s*Tj/g)].map(m=>m[1]).join(' ');
 const expected = [
   [731.97,161.03,893.00],

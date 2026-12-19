@@ -11,6 +11,7 @@ const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 // rimuove commenti // e /* */ per non far scattare i controlli sui commenti
 // esplicativi (che citano di proposito cio' che NON si deve importare).
 const stripComments = (src) => src
+  .replace(/\r\n/g, '\n') // checkout Windows (CRLF): // .*$ non toglierebbe i commenti
   .replace(/\/\*[\s\S]*?\*\//g, '')
   .split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');
 const ROUTER = read('src/app/AppRouter.jsx');
