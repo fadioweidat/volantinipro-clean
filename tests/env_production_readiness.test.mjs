@@ -22,6 +22,7 @@ const PUBLIC_APP_URL_SRC = read("src/lib/publicAppUrl.js");
 // Codice (commenti // e /* */ rimossi) di un file sorgente.
 function codeOnly(src) {
   return src
+    .replace(/\r\n/g, "\n") // checkout Windows (CRLF): // .*$ non toglierebbe i commenti
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .split("\n")
     .map((line) => line.replace(/\/\/.*$/, ""))

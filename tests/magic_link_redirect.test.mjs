@@ -20,6 +20,7 @@ const SESSION_SRC = readFileSync(new URL("../src/auth/session.js", import.meta.u
 
 function codeOnly(src) {
   return src
+    .replace(/\r\n/g, "\n") // checkout Windows (CRLF): // .*$ non toglierebbe i commenti
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .split("\n")
     .map((l) => l.replace(/\/\/.*$/, ""))

@@ -19,7 +19,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 
-const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+// CRLF -> LF: i controlli cercano blocchi con '\n' (checkout Windows = '\r\n').
+const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 const MONITOR = read('src/pages/admin/GpsMonitor.jsx');
 const EDITOR = read('src/pages/admin/CoverageEditor.jsx');
